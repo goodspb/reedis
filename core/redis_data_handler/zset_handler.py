@@ -1,7 +1,7 @@
 from PySide6.QtCore import QModelIndex
 
 from common.raw_item import raw_item, value_item
-from core.redis_data_handler.redis_data_handler import RedisDataHandler
+from core.redis_data_handler.redis_data_handler import NameTakenError, RedisDataHandler
 
 MEMBER, SCORE = 0, 1
 
@@ -29,8 +29,10 @@ class ZsetHandler(RedisDataHandler):
 
     def edit_content(self, key: bytes, index: QModelIndex, old_row: list):
         if index.column() == MEMBER:
-            new_member = self._commit_cell(index)
-            self.r.zadd(key, {new_member: float(old_row[SCORE])})
+            new_member = self._typed_bytes(index)
+            if not self.r.zadd(key, {new_member: float(old_row[SCORE])}, nx=True):
+                raise NameTakenError(new_member)
             self.r.zrem(key, old_row[MEMBER])
+            self._store_raw(index, new_member)
         else:
             self.r.zadd(key, {self._cell(index.row(), MEMBER): float(index.data())})

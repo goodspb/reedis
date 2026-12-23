@@ -7,7 +7,9 @@ from redis import Redis
 
 from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
 from common.raw_item import RAW_ROLE, cell_value, raw_item, text_to_bytes
+from core.codec import to_display
 from core.database_handler import delete_connection, get_connection, get_connections
+from core.redis_data_handler.redis_data_handler import NameTakenError
 from core.redis_data_handler.redis_data_handler_factory import RedisDataHandlerFactory
 from core.redis_handler import RedisSession, get_dbs, get_keys, open_redis_session
 from dialog.add_key_dialog import AddKeyDialog
@@ -304,9 +306,13 @@ class MainWindow(QMainWindow):
         if old_key is None or not r:
             return
         new_key = text_to_bytes(index.data())
-        r.rename(old_key, new_key)
-        # key_editing_old is already cleared, so this does not re-enter the rename.
-        self.ui.keyList.model().setData(index, new_key, RAW_ROLE)
+        model = self.ui.keyList.model()
+        # key_editing_old is already cleared, so the setData calls below do not re-enter the rename.
+        if not r.renamenx(old_key, new_key):  # RENAME would silently overwrite the existing key
+            self._warn_name_taken(new_key)
+            model.setData(index, to_display(old_key))
+            return
+        model.setData(index, new_key, RAW_ROLE)
 
     def key_list_menu(self, point):
         print(f"key_list_menu: {point}")
@@ -463,4 +469,13 @@ class MainWindow(QMainWindow):
         key = redis_key["key"]
         key_type = redis_key["type"]
         redis_data_handler = RedisDataHandlerFactory.get_data_handler(r, self, key_type)
-        redis_data_handler.edit_content(key, index, old_row)
+        try:
+            redis_data_handler.edit_content(key, index, old_row)
+        except NameTakenError as error:
+            self._warn_name_taken(error.name)
+            self.ui.contentTable.model().setData(index, to_display(old_row[index.column()]))
+
+    def _warn_name_taken(self, name: bytes) -> None:
+        QMessageBox.warning(
+            self, "Error", f"'{to_display(name)}' already exists; nothing was changed.", QMessageBox.StandardButton.Ok
+        )

@@ -192,7 +192,6 @@ def test_file_picker_fills_private_key(window, qtbot, monkeypatch):
     assert dialog.ui.sshPrivateKeyLineEdit.text() == "/keys/id_rsa"
 
 
-@pytest.mark.xfail(strict=True, reason="bug: ssl_public_key is read from the private-key field on save")
 def test_ssl_public_key_is_saved(window, qtbot, no_message_boxes):
     dialog = conn_dlg.AddOrEditConnectionDialog(parent=window)
     qtbot.addWidget(dialog)
@@ -204,6 +203,23 @@ def test_ssl_public_key_is_saved(window, qtbot, no_message_boxes):
 
     saved = next(c for c in dbh.get_connections() if c.name == "tls")
     assert saved.ssl_public_key == "/certs/pub.pem"
+    assert saved.ssl_private_key == "/certs/priv.pem"
+
+
+def test_ssl_key_paths_are_loaded_into_their_own_fields(window, qtbot):
+    existing = dbh.get_connections()[0]
+    existing.ssl = True
+    existing.ssl_public_key = "/certs/pub.pem"
+    existing.ssl_private_key = "/certs/priv.pem"
+    existing.ssl_authority = "/certs/ca.pem"
+    dbh.add_or_edit_connections(existing)
+
+    dialog = conn_dlg.AddOrEditConnectionDialog(connection_id=existing.id, parent=window)
+    qtbot.addWidget(dialog)
+
+    assert dialog.ui.sslPublicKeylLineEdit.text() == "/certs/pub.pem"
+    assert dialog.ui.sslPrivateKeylineEdit.text() == "/certs/priv.pem"
+    assert dialog.ui.sslAuthorityLineEdit.text() == "/certs/ca.pem"
 
 
 def test_contact_dialog_builds(qtbot):

@@ -286,3 +286,16 @@ def test_zset_member_rename_keeps_score(connected, fake_redis):
     _edit_cell(connected, 0, 0, "n")
 
     assert fake_redis.zrange("z", 0, -1, withscores=True) == [(b"n", 4.0)]
+
+
+def test_django_view_blocks_unsafe_pickle(connected, fake_redis):
+    payload = b"cos\nsystem\n(S'echo pwned'\ntR."
+    fake_redis.set("evil", payload)
+    connected._search_input_key()
+    connected.ui.contentTypeList.setCurrentText("Django")
+    open_key(connected, "evil")
+
+    text = connected.ui.contentStrEdit.toPlainText()
+    assert "os.system" in text
+    assert "not loaded" in text
+    assert connected.ui.contentStrEdit.isReadOnly()

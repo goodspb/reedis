@@ -1,12 +1,12 @@
 import json
 import logging
-import pickle
 import pprint
 
 from PySide6.QtCore import QModelIndex
 
 from core.codec import is_text, to_display
 from core.redis_data_handler.redis_data_handler import RedisDataHandler
+from core.safe_pickle import BlockedPickleError, safe_loads
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +21,10 @@ def render_string(raw: bytes, view: str) -> tuple[str, bool]:
     elif view == "Django":
         try:
             # A representation of the object, not the value: never editable.
-            return pprint.pformat(pickle.loads(raw)), False
+            return pprint.pformat(safe_loads(raw)), False
+        except BlockedPickleError as error:
+            notice = f"# Pickle not loaded: it references {error.global_name}, which Reedis does not load for safety."
+            return f"{notice}\n\n{to_display(raw)}", False
         except Exception:
             logger.info("value is not a Django pickle; showing it raw", exc_info=True)
     return to_display(raw), is_text(raw)

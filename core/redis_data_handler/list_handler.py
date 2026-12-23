@@ -38,4 +38,6 @@ class ListHandler(RedisDataHandler):
         pipe.execute()
 
     def edit_content(self, key: bytes, index: QModelIndex, old_row: list):
-        self.r.lset(key, index.row(), self._commit_cell(index))
+        new_raw = self._typed_bytes(index)
+        self.r.lset(key, index.row(), new_raw)
+        self._store_raw(index, new_raw)

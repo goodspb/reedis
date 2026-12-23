@@ -5,6 +5,15 @@ from PySide6.QtGui import QStandardItem
 from redis import Redis
 
 from common.raw_item import RAW_ROLE, cell_value, text_to_bytes
+from core.codec import to_display
+
+
+class NameTakenError(Exception):
+    """A rename was refused because the target field/member/key already exists."""
+
+    def __init__(self, name: bytes):
+        super().__init__(f"{to_display(name)!r} already exists")
+        self.name = name
 
 
 class RedisDataHandler(ABC):
@@ -27,7 +36,10 @@ class RedisDataHandler(ABC):
 
     @abstractmethod
     def edit_content(self, key: bytes, index: QModelIndex, old_row: list):
-        """Apply the edit at ``index``; ``old_row`` holds the row's values from before the edit."""
+        """Apply the edit at ``index``; ``old_row`` holds the row's values from before the edit.
+
+        Raises NameTakenError (having changed nothing) when a rename targets an existing name.
+        """
 
     # --- helpers for table-based types ---
 
@@ -41,8 +53,11 @@ class RedisDataHandler(ABC):
     def _cell(self, row: int, column: int = 0):
         return cell_value(self._model, row, column)
 
-    def _commit_cell(self, index: QModelIndex) -> bytes:
-        """Bytes of the text just typed into ``index``; also stores them as the cell's new raw value."""
-        new_raw = text_to_bytes(index.data())
-        self._model.setData(index, new_raw, RAW_ROLE)
-        return new_raw
+    @staticmethod
+    def _typed_bytes(index: QModelIndex) -> bytes:
+        """Bytes of the text just typed into ``index``."""
+        return text_to_bytes(index.data())
+
+    def _store_raw(self, index: QModelIndex, raw: bytes) -> None:
+        """Record ``raw`` as the cell's value once Redis has accepted it."""
+        self._model.setData(index, raw, RAW_ROLE)

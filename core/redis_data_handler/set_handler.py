@@ -1,7 +1,7 @@
 from PySide6.QtCore import QModelIndex
 
 from common.raw_item import raw_item
-from core.redis_data_handler.redis_data_handler import RedisDataHandler
+from core.redis_data_handler.redis_data_handler import NameTakenError, RedisDataHandler
 
 
 class SetHandler(RedisDataHandler):
@@ -26,5 +26,8 @@ class SetHandler(RedisDataHandler):
         self.r.srem(key, self._cell(row))
 
     def edit_content(self, key: bytes, index: QModelIndex, old_row: list):
-        self.r.sadd(key, self._commit_cell(index))
+        new_raw = self._typed_bytes(index)
+        if not self.r.sadd(key, new_raw):  # 0 added: already a member
+            raise NameTakenError(new_raw)
         self.r.srem(key, old_row[0])
+        self._store_raw(index, new_raw)

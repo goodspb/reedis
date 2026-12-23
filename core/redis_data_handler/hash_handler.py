@@ -1,7 +1,7 @@
 from PySide6.QtCore import QModelIndex
 
 from common.raw_item import raw_item
-from core.redis_data_handler.redis_data_handler import RedisDataHandler
+from core.redis_data_handler.redis_data_handler import NameTakenError, RedisDataHandler
 
 FIELD, VALUE = 0, 1
 
@@ -28,10 +28,12 @@ class HashHandler(RedisDataHandler):
         self.r.hdel(key, self._cell(row, FIELD))
 
     def edit_content(self, key: bytes, index: QModelIndex, old_row: list):
-        new_raw = self._commit_cell(index)
+        new_raw = self._typed_bytes(index)
         if index.column() == FIELD:
-            old_field, old_value = old_row[FIELD], old_row[VALUE]
-            self.r.hset(key, new_raw, old_value)
-            self.r.hdel(key, old_field)
+            # HSETNX: refuse atomically instead of overwriting an existing field.
+            if not self.r.hsetnx(key, new_raw, old_row[VALUE]):
+                raise NameTakenError(new_raw)
+            self.r.hdel(key, old_row[FIELD])
         else:
             self.r.hset(key, self._cell(index.row(), FIELD), new_raw)
+        self._store_raw(index, new_raw)

@@ -52,7 +52,7 @@ class AddOrEditConnectionDialog(QDialog):
         self.ui.sshPassphraseEdit.setText(current_connection.ssh_passphrase)
         self.ui.sshTimeoutEdit.setText(str(current_connection.ssh_timeout))
 
-        self.ui.sslPrivateKeylineEdit.setText(current_connection.ssl_public_key)
+        self.ui.sslPublicKeylLineEdit.setText(current_connection.ssl_public_key)
         self.ui.sslPrivateKeylineEdit.setText(current_connection.ssl_private_key)
         self.ui.sslAuthorityLineEdit.setText(current_connection.ssl_authority)
 
@@ -113,7 +113,7 @@ class AddOrEditConnectionDialog(QDialog):
         current_connection.ssh_passphrase = self.ui.sshPassphraseEdit.text()
         current_connection.ssh_timeout = int(self.ui.sshTimeoutEdit.text())
 
-        current_connection.ssl_public_key = self.ui.sslPrivateKeylineEdit.text()
+        current_connection.ssl_public_key = self.ui.sslPublicKeylLineEdit.text()
         current_connection.ssl_private_key = self.ui.sslPrivateKeylineEdit.text()
         current_connection.ssl_authority = self.ui.sslAuthorityLineEdit.text()
 
