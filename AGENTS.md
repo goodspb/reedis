@@ -65,4 +65,5 @@ Integration tests need `redis-server` and `redis-cli` on PATH; without them, or 
 - Work lands directly on `main`. The git remote is named `main`, so push with `git push main main`.
 - CI (`.github/workflows/ci.yml`) runs lint, unit tests on macOS/Linux/Windows and integration tests on
   Linux. Packaging (`build.yml`) runs on `v*` tags or by hand; don't trigger it unless asked.
-- Releases: bump `version` in `pyproject.toml`, commit `chore: release X.Y.Z`, tag `vX.Y.Z`.
+- Releases: bump `version` in `pyproject.toml`, commit `chore: release X.Y.Z`, tag `vX.Y.Z` and push the tag.
+  `build.yml` then packages every platform and, if all succeed, publishes the GitHub Release with the files.

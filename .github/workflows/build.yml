@@ -5,6 +5,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   package:
     strategy:
@@ -67,3 +70,49 @@ jobs:
           name: ${{ matrix.artifact }}
           path: dist-out/*
           if-no-files-found: error
+
+  # A v* tag publishes a GitHub Release once every platform built; a manual run only keeps the
+  # packages on its run page. If any platform fails, nothing is published.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the notes list commits since the previous tag
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Write release notes
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          previous=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
+          range=${previous:+$previous..}$TAG
+          {
+            echo "## Changes"
+            echo
+            git log --no-merges --pretty='- %s' "$range" | grep -v '^- chore: release ' || true
+            if [ -n "$previous" ]; then
+              echo
+              echo "**Full changelog**: $REPO_URL/compare/$previous...$TAG"
+            fi
+          } > notes.md
+          cat notes.md
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -la packages
+          # A re-run replaces the files of the release it already made instead of failing.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" packages/* --clobber
+          else
+            gh release create "$TAG" packages/* --verify-tag --title "$TAG" --notes-file notes.md
+          fi
