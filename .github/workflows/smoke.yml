@@ -1,0 +1,71 @@
+name: Smoke test
+
+# Starts a released macOS package on older macOS versions than the build machine's, to catch
+# binaries that refuse to load there (PySide6 6.12's modules declare macOS 26.0 as their minimum).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag whose packages to start, e.g. v0.3.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            asset: Reedis-macos-arm64.app.zip
+          - os: macos-26  # control: the version the binaries were built for
+            asset: Reedis-macos-arm64.app.zip
+          - os: macos-15-intel
+            asset: Reedis-macos-x86_64.app.zip
+          - os: macos-26-intel
+            asset: Reedis-macos-x86_64.app.zip
+    runs-on: ${{ matrix.os }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      ASSET: ${{ matrix.asset }}
+      RUN_SECONDS: 15
+    steps:
+      - name: Download
+        id: download
+        run: |
+          sw_vers
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "$ASSET"; then
+            echo "::notice::$TAG has no $ASSET; skipping"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET"
+          ditto -x -k "$ASSET" .
+          echo "present=true" >> "$GITHUB_OUTPUT"
+      - name: Start the app
+        if: steps.download.outputs.present == 'true'
+        run: |
+          binary=Reedis.app/Contents/MacOS/Reedis
+          for f in "$binary" Reedis.app/Contents/MacOS/PySide6/QtCore*.so; do
+            [ -e "$f" ] && otool -l "$f" | awk -v f="$f" '/LC_BUILD_VERSION/{b=1} b&&/minos/{print f, "minos", $2; exit}'
+          done
+          # A fresh home keeps the run independent of the runner; offscreen needs no display.
+          export HOME="$RUNNER_TEMP/home" QT_QPA_PLATFORM=offscreen REEDIS_LOG_LEVEL=DEBUG
+          mkdir -p "$HOME"
+          "$binary" > app.log 2>&1 &
+          pid=$!
+          sleep "$RUN_SECONDS"
+          if kill -0 "$pid" 2> /dev/null; then
+            echo "still running after $RUN_SECONDS s: OK"
+            kill "$pid"
+            status=0
+          else
+            wait "$pid"; echo "exited early with status $?"
+            status=1
+          fi
+          echo "--- app output"; cat app.log
+          echo "--- log file"; cat "$HOME/.reedis/logs/reedis.log" 2> /dev/null || echo "(none)"
+          exit "$status"
