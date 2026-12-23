@@ -1,9 +1,12 @@
+import logging
 import sys
 
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QWidget
 
 from core.database_handler import Connection, add_or_edit_connections, get_connection
 from ui.ui_add_or_edit_connection import Ui_AddOrEditConnectionDialog
+
+logger = logging.getLogger(__name__)
 
 
 class AddOrEditConnectionDialog(QDialog):
@@ -24,9 +27,7 @@ class AddOrEditConnectionDialog(QDialog):
         self.ui.sslPublicKeylToolButton.clicked.connect(self.ssl_public_key_clicked)
         self.ui.sslPrivateKeyToolButton.clicked.connect(self.ssl_private_key_clicked)
         self.ui.sslAuthorityToolButton.clicked.connect(self.ssl_authority_clicked)
-        print(f"connection_id: {connection_id}")
         self.current_connection = get_connection(connection_id)
-        print(f"current_connection: {self.current_connection}")
         self._init_data()
         self.connection_index = connection_index
 
@@ -135,7 +136,7 @@ class AddOrEditConnectionDialog(QDialog):
                 self.parent().ui.connectionList.setItemText(self.connection_index, current_connection.name)
             QMessageBox.information(self, "Alert", "Success", QMessageBox.StandardButton.Ok)
             return
-        print(error)
+        logger.error("saving connection %r failed: %s", current_connection.name, error)
         QMessageBox.information(self, "Alert", "Failed", QMessageBox.StandardButton.Ok)
 
     def ssh_private_key_clicked(self):
@@ -156,7 +157,6 @@ class AddOrEditConnectionDialog(QDialog):
 
     def _open_file_dialog(self, title):
         platform = sys.platform
-        print(f"platform: {platform}")
         path = "./"
         if platform.startswith("linux"):
             path = "~/Downloads"

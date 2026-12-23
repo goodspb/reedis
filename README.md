@@ -56,6 +56,9 @@ uv run bash script/nuitka_windows.sh   # Windows (Git Bash)
 Settings live in `~/.reedis/reedis.db`; set `REEDIS_HOME` to use another directory,
 and `REEDIS_SQL_ECHO=1` to log SQL. Schema changes go in `core/migrations.py`.
 
+Logs go to stderr and `~/.reedis/logs/reedis.log` (rotated at 1 MB, 3 backups), uncaught
+errors and Qt warnings included; set `REEDIS_LOG_LEVEL=DEBUG` for more detail.
+
 CI runs lint and tests on Linux / macOS / Windows for every push and PR;
 pushing a `v*` tag builds packages for all three platforms.
 

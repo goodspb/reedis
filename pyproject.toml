@@ -37,7 +37,8 @@ target-version = "py314"
 extend-exclude = ["ui/ui_*.py", "build"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "UP"]
+# T20: no print(); use logging (util/log_util.py sets it up).
+select = ["E", "W", "F", "I", "B", "UP", "T20"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
