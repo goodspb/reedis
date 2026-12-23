@@ -14,6 +14,12 @@ jobs:
           - os: macos-latest
             script: script/nuitka.sh
             artifact: Reedis-macos-arm64
+            arch: arm64
+          # Nuitka compiles for the build machine's CPU only, and Intel Macs cannot run arm64 code.
+          - os: macos-26-intel
+            script: script/nuitka.sh
+            artifact: Reedis-macos-x86_64
+            arch: x86_64
           - os: ubuntu-latest
             script: script/nuitka_linux.sh
             artifact: Reedis-linux-x86_64
@@ -35,6 +41,12 @@ jobs:
         run: |
           uv run bash ${{ matrix.script }}
           mkdir -p dist-out
+      - name: Check architecture (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          archs=$(lipo -archs build/Reedis.app/Contents/MacOS/Reedis)
+          echo "built for: $archs"
+          [ "$archs" = "${{ matrix.arch }}" ] || { echo "expected ${{ matrix.arch }}"; exit 1; }
       # upload-artifact drops exec bits and symlinks, so archive first.
       - name: Package (macOS)
         if: runner.os == 'macOS'
