@@ -1,13 +1,12 @@
 import json
 from abc import ABC
 
-from PySide6.QtCore import Qt, QModelIndex
+from PySide6.QtCore import QModelIndex, Qt
 
 from core.redis_data_handler.redis_data_handler import RedisDataHandler
 
 
 class StreamHandler(RedisDataHandler, ABC):
-
     def update_content(self, key: str, *args, **kw):
         model = self.window.ui.contentTable.model()
 
@@ -20,15 +19,16 @@ class StreamHandler(RedisDataHandler, ABC):
         self.window.ui.loadMoreContentButton.setDisabled(True)
         lst = self.r.xrange(key, self.window.ui.minLineEdit.text(), self.window.ui.maxLineEdit.text())
         print(f"key_click stream value: {lst}")
-        model.setHorizontalHeaderLabels(['ID', 'Value'])
+        model.setHorizontalHeaderLabels(["ID", "Value"])
         index = 0
         for item in lst:
             stream_id, stream_value = item
             print(f"stream_id: {stream_id}, stream_value: {stream_value}")
-            stream_value_dict_str = {k.decode('utf-8', errors='ignore'): v.decode('utf-8', errors='ignore')
-                                     for k, v in stream_value.items()}
+            stream_value_dict_str = {
+                k.decode("utf-8", errors="ignore"): v.decode("utf-8", errors="ignore") for k, v in stream_value.items()
+            }
             model.insertRow(index)
-            model.setData(model.index(index, 0), stream_id.decode('utf-8', errors='ignore'))
+            model.setData(model.index(index, 0), stream_id.decode("utf-8", errors="ignore"))
             model_item = model.item(index, 0)
             model_item.setFlags(model_item.flags() & ~Qt.ItemIsEditable)
             model.setData(model.index(index, 1), json.dumps(stream_value_dict_str))

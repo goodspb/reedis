@@ -1,0 +1,57 @@
+name: Build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            script: script/nuitka.sh
+            artifact: Reedis-macos-arm64
+          - os: ubuntu-latest
+            script: script/nuitka_linux.sh
+            artifact: Reedis-linux-x86_64
+          - os: windows-latest
+            script: script/nuitka_windows.sh
+            artifact: Reedis-windows-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y patchelf ccache
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --locked --group build
+      - name: Build with Nuitka
+        shell: bash
+        run: |
+          uv run bash ${{ matrix.script }}
+          mkdir -p dist-out
+      # upload-artifact drops exec bits and symlinks, so archive first.
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install create-dmg
+          bash script/create_dmg.sh
+          ditto -c -k --keepParent build/Reedis.app dist-out/${{ matrix.artifact }}.app.zip
+          mv Reedis_Installer.dmg dist-out/${{ matrix.artifact }}.dmg
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: tar -C build -czf dist-out/${{ matrix.artifact }}.tar.gz Reedis.dist
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path build/Reedis.dist -DestinationPath dist-out/${{ matrix.artifact }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist-out/*
+          if-no-files-found: error

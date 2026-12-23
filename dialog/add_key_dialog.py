@@ -15,22 +15,22 @@ class AddKeyDialog(QDialog):
 
     def save_key_clicked(self):
         if not self.r:
-            QMessageBox.warning(self, 'Error', 'Can\'t find redis connection.', QMessageBox.StandardButton.Ok)
+            QMessageBox.warning(self, "Error", "Can't find redis connection.", QMessageBox.StandardButton.Ok)
             return
         key_name = self.ui.keyNameInput.text()
         key_type = self.ui.keyTypeList.currentText()
         print(f"key_name:{key_name}, key_type:{key_type}")
-        if key_type == 'string':
+        if key_type == "string":
             self.r.set(key_name, "New String")
-        elif key_type == 'list':
+        elif key_type == "list":
             self.r.rpush(key_name, "New List")
-        elif key_type == 'hash':
+        elif key_type == "hash":
             self.r.hset(key_name, "New Hash", "NewValue")
-        elif key_type == 'set':
+        elif key_type == "set":
             self.r.sadd(key_name, "New Set")
-        elif key_type == 'zset':
+        elif key_type == "zset":
             self.r.zadd(key_name, {"New ZSet": 1.0})
-        elif key_type == 'stream':
+        elif key_type == "stream":
             self.r.xadd(key_name, {"New Stream": "New Value"})
         # refresh key list
         self.parent._search_input_key()

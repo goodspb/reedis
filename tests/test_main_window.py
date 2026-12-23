@@ -1,0 +1,301 @@
+"""Characterisation tests for MainWindow + the per-type data handlers.
+
+They pin today's behaviour so the PySide6 / redis-py upgrades in stage 1 have a safety net.
+"""
+
+import pytest
+from PySide6.QtCore import Qt
+
+from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
+from tests.conftest import FAKE_DB_COUNT, key_list, open_key, table_rows
+from window import main_window as mw
+
+STACK_INFO, STACK_STRING, STACK_TABLE = 0, 1, 2
+
+
+# --- connection lifecycle -------------------------------------------------------------------
+
+
+def test_connection_list_loaded_from_db(window):
+    assert window.ui.connectionList.count() == 1
+    assert window.ui.connectionList.itemText(0) == "local"
+
+
+def test_connect_populates_dbs_and_info(connected, fake_redis):
+    ui = connected.ui
+    assert ui.connectButton.text() == DISCONNECT_BTN
+    assert ui.connectionList.itemText(0) == "local" + CONNECTED_LABEL
+    assert ui.dbList.count() == FAKE_DB_COUNT
+    assert ui.infoTable.model().rowCount() > 0
+    assert not ui.editButton.isEnabled()
+
+
+def test_db_list_shows_key_counts(window, fake_redis):
+    fake_redis.mset({"a": 1, "b": 2})
+    window.connect_button_clicked(False)
+    assert window.ui.dbList.itemText(0) == "db0 (2)"
+    assert window.ui.dbList.itemText(1) == "db1 (0)"
+
+
+def test_disconnect_clears_state(connected):
+    connected.connect_button_clicked(False)
+
+    ui = connected.ui
+    assert ui.connectButton.text() == CONNECT_BTN
+    assert ui.connectionList.itemText(0) == "local"
+    assert ui.dbList.count() == 0
+    assert connected.connected_redis is None
+    assert connected.connected_redis_dict == {}
+
+
+def test_connect_failure_shows_warning(window, monkeypatch):
+    monkeypatch.setattr(mw, "get_redis_connection", lambda conn: (False, None))
+    warnings = []
+    monkeypatch.setattr(mw.QMessageBox, "warning", lambda *a, **k: warnings.append(a))
+
+    window.connect_button_clicked(False)
+
+    assert warnings
+    assert window.ui.connectButton.text() == CONNECT_BTN
+
+
+def test_info_search_filters_rows(connected):
+    connected.ui.infoSearchLineEdit.setText("redis_version")
+    model = connected.ui.infoTable.model()
+    assert [model.data(model.index(r, 0)) for r in range(model.rowCount())] == ["redis_version"]
+
+
+# --- key browser ----------------------------------------------------------------------------
+
+
+def test_key_search_filters(connected, fake_redis):
+    fake_redis.mset({"user:1": 1, "user:2": 2, "order:1": 3})
+    connected.ui.searchInput.setText("user")
+    connected._search_input_key()
+    assert sorted(key_list(connected)) == ["user:1", "user:2"]
+
+
+def test_load_more_keys_disables_at_end(connected, fake_redis):
+    fake_redis.mset({f"k{i}": i for i in range(250)})
+    connected._search_input_key()
+    while connected.ui.loadMoreKeyButton.isEnabled():
+        connected.load_more_key_clicked()
+    assert len(set(key_list(connected))) == 250
+
+
+def test_key_delete(connected, fake_redis):
+    fake_redis.set("gone", 1)
+    connected._search_input_key()
+    connected.ui.keyList.setCurrentIndex(connected.ui.keyList.model().index(0, 0))
+
+    connected.key_delete()
+
+    assert not fake_redis.exists("gone")
+    assert key_list(connected) == []
+
+
+def test_key_rename(connected, fake_redis):
+    fake_redis.set("old", "v")
+    connected._search_input_key()
+    index = connected.ui.keyList.model().index(0, 0)
+
+    connected.key_double_clicked(index)
+    connected.ui.keyList.model().setData(index, "new")
+
+    assert fake_redis.get("new") == b"v"
+    assert not fake_redis.exists("old")
+
+
+# --- content per data type ------------------------------------------------------------------
+
+
+def test_string_raw(connected, fake_redis):
+    fake_redis.set("s", "hello")
+    connected._search_input_key()
+    open_key(connected, "s")
+
+    assert connected.ui.typeShowInput.text() == "string"
+    assert connected.ui.stackedContents.currentIndex() == STACK_STRING
+    assert connected.ui.contentStrEdit.toPlainText() == "hello"
+    assert connected.ui.ttlShowEditInput.text() == "-1"
+
+
+def test_string_json_pretty_print(connected, fake_redis):
+    fake_redis.set("j", '{"a":1}')
+    connected._search_input_key()
+    connected.ui.contentTypeList.setCurrentText("Json")
+    open_key(connected, "j")
+    assert connected.ui.contentStrEdit.toPlainText() == '{\n    "a": 1\n}'
+
+
+def test_save_string_with_ttl(connected, fake_redis):
+    fake_redis.set("s", "old")
+    connected._search_input_key()
+    open_key(connected, "s")
+    connected.ui.contentStrEdit.setPlainText("new")
+    connected.ui.ttlShowEditInput.setText("100")
+
+    connected.save_content_clicked()
+
+    assert fake_redis.get("s") == b"new"
+    assert 0 < fake_redis.ttl("s") <= 100
+
+
+def test_save_rejects_non_numeric_ttl(connected, fake_redis, monkeypatch):
+    fake_redis.set("s", "v")
+    connected._search_input_key()
+    open_key(connected, "s")
+    warnings = []
+    monkeypatch.setattr(mw.QMessageBox, "warning", lambda *a, **k: warnings.append(a))
+    connected.ui.ttlShowEditInput.setText("abc")
+
+    connected.save_content_clicked()
+
+    assert warnings
+
+
+def test_save_persist_on_non_string(connected, fake_redis):
+    fake_redis.rpush("l", "a")
+    fake_redis.expire("l", 500)
+    connected._search_input_key()
+    open_key(connected, "l")
+    connected.ui.ttlShowEditInput.setText("-1")
+
+    connected.save_content_clicked()
+
+    assert fake_redis.ttl("l") == -1
+
+
+def test_list_content_and_delete(connected, fake_redis):
+    fake_redis.rpush("l", "a", "b")
+    connected._search_input_key()
+    open_key(connected, "l")
+    assert connected.ui.stackedContents.currentIndex() == STACK_TABLE
+    assert table_rows(connected) == [["a"], ["b"]]
+
+    connected.ui.contentTable.setCurrentIndex(connected.ui.contentTable.model().index(1, 0))
+    connected.table_content_delete()
+
+    assert fake_redis.lrange("l", 0, -1) == [b"a"]
+
+
+def test_list_edit(connected, fake_redis):
+    fake_redis.rpush("l", "a", "b")
+    connected._search_input_key()
+    open_key(connected, "l")
+    index = connected.ui.contentTable.model().index(1, 0)
+
+    connected.table_content_double_clicked(index)
+    connected.ui.contentTable.model().setData(index, "B")
+
+    assert fake_redis.lrange("l", 0, -1) == [b"a", b"B"]
+
+
+def test_list_pagination(connected, fake_redis):
+    fake_redis.rpush("l", *[str(i) for i in range(150)])
+    connected._search_input_key()
+    open_key(connected, "l")
+    assert len(table_rows(connected)) == 100
+    connected.load_more_content_clicked()
+    assert len(table_rows(connected)) == 150
+    assert not connected.ui.loadMoreContentButton.isEnabled()
+
+
+def test_hash_content_edit_and_delete(connected, fake_redis):
+    fake_redis.hset("h", mapping={"f1": "v1"})
+    connected._search_input_key()
+    open_key(connected, "h")
+    assert table_rows(connected) == [["f1", "v1"]]
+
+    model = connected.ui.contentTable.model()
+    value_index = model.index(0, 1)
+    connected.table_content_double_clicked(value_index)
+    model.setData(value_index, "v2")
+    assert fake_redis.hget("h", "f1") == b"v2"
+
+    field_index = model.index(0, 0)
+    connected.table_content_double_clicked(field_index)
+    model.setData(field_index, "f2")
+    assert fake_redis.hgetall("h") == {b"f2": b"v2"}
+
+    connected.ui.contentTable.setCurrentIndex(connected.ui.contentTable.model().index(0, 0))
+    connected.table_content_delete()
+    assert not fake_redis.exists("h")
+
+
+def test_set_content_edit_and_delete(connected, fake_redis):
+    fake_redis.sadd("st", "m1")
+    connected._search_input_key()
+    open_key(connected, "st")
+    assert table_rows(connected) == [["m1"]]
+
+    index = connected.ui.contentTable.model().index(0, 0)
+    connected.table_content_double_clicked(index)
+    connected.ui.contentTable.model().setData(index, "m2")
+    assert fake_redis.smembers("st") == {b"m2"}
+
+    connected.ui.contentTable.setCurrentIndex(connected.ui.contentTable.model().index(0, 0))
+    connected.table_content_delete()
+    assert not fake_redis.exists("st")
+
+
+def test_zset_content_edit_and_delete(connected, fake_redis):
+    fake_redis.zadd("z", {"m": 1.5})
+    connected._search_input_key()
+    open_key(connected, "z")
+    # header says ['Score', 'Member'] but column 0 holds the member: pinned as-is.
+    assert table_rows(connected) == [["m", 1.5]]
+
+    model = connected.ui.contentTable.model()
+    score_index = model.index(0, 1)
+    connected.table_content_double_clicked(score_index)
+    model.setData(score_index, 3.0)
+    assert fake_redis.zscore("z", "m") == 3.0
+
+    connected.ui.contentTable.setCurrentIndex(model.index(0, 0))
+    connected.table_content_delete()
+    assert not fake_redis.exists("z")
+
+
+def test_stream_content_and_delete(connected, fake_redis):
+    stream_id = fake_redis.xadd("x", {"k": "v"}).decode()
+    connected._search_input_key()
+    connected.ui.minLineEdit.setText("-")
+    connected.ui.maxLineEdit.setText("+")
+    open_key(connected, "x")
+
+    assert table_rows(connected) == [[stream_id, '{"k": "v"}']]
+    item = connected.ui.contentTable.model().item(0, 1)
+    assert not item.flags() & Qt.ItemIsEditable
+
+    connected.ui.contentTable.setCurrentIndex(connected.ui.contentTable.model().index(0, 0))
+    connected.table_content_delete()
+    assert fake_redis.xlen("x") == 0
+
+
+def test_copy_cell_to_clipboard(connected, fake_redis, qapp):
+    fake_redis.rpush("l", "copied")
+    connected.app = qapp
+    connected._search_input_key()
+    open_key(connected, "l")
+    connected.ui.contentTable.setCurrentIndex(connected.ui.contentTable.model().index(0, 0))
+
+    connected.table_content_copy()
+
+    assert qapp.clipboard().text() == "copied"
+
+
+# --- known bugs (fixed in later stages; strict so the fix flips them to a failure to remove) --
+
+
+@pytest.mark.xfail(strict=True, reason="stage 2: values are decoded with errors='ignore' and written back lossy")
+def test_binary_hash_value_survives_field_rename(connected, fake_redis):
+    fake_redis.hset("h", "f", b"\xff\xfe")
+    connected._search_input_key()
+    open_key(connected, "h")
+    field_index = connected.ui.contentTable.model().index(0, 0)
+
+    connected.table_content_double_clicked(field_index)
+    connected.ui.contentTable.model().setData(field_index, "g")
+
+    assert fake_redis.hget("h", "g") == b"\xff\xfe"

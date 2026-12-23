@@ -1,7 +1,7 @@
 import redis
 import sshtunnel
-from redis.sentinel import Sentinel
 from redis.cluster import RedisCluster
+from redis.sentinel import Sentinel
 
 from core.database_handler import Connection
 
@@ -64,7 +64,7 @@ def get_redis_connection(connection: Connection):
 
 
 def get_dbs(r):
-    db_count = r.config_get('databases')['databases']
+    db_count = r.config_get("databases")["databases"]
     return int(db_count)
 
 
@@ -72,4 +72,4 @@ def get_keys(r, cursor=0, match_text="*", count=100):
     match_text = "*" if not match_text else match_text
     new_cursor, keys = r.scan(cursor=cursor, match=match_text, count=count)
     print(f"get_keys: {new_cursor}, keys:{keys}")
-    return new_cursor, [key.decode('utf-8', errors='ignore') for key in keys]
+    return new_cursor, [key.decode("utf-8", errors="ignore") for key in keys]

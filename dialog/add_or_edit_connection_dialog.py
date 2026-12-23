@@ -1,7 +1,8 @@
 import sys
-from PySide6.QtWidgets import QDialog, QMessageBox, QWidget, QFileDialog
 
-from core.database_handler import get_connection, add_or_edit_connections, Connection
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QWidget
+
+from core.database_handler import Connection, add_or_edit_connections, get_connection
 from ui.ui_add_or_edit_connection import Ui_AddOrEditConnectionDialog
 
 
@@ -58,8 +59,11 @@ class AddOrEditConnectionDialog(QDialog):
         self.ui.sentinelMasterGroupNameEdit.setText(current_connection.sentinel_master_group_name)
         self.ui.sentinelRedisNodePasswordEdit.setText(current_connection.sentinel_redis_node_password)
         # add connection name
-        self.ui.connectionNameEdit.setText(current_connection.host + ":" + str(current_connection.port)
-                                           if not current_connection.name else current_connection.name)
+        self.ui.connectionNameEdit.setText(
+            current_connection.host + ":" + str(current_connection.port)
+            if not current_connection.name
+            else current_connection.name
+        )
 
     def _show_or_hide_layout(self, w: QWidget, hide=True):
         if hide:
@@ -116,8 +120,11 @@ class AddOrEditConnectionDialog(QDialog):
         current_connection.sentinel_master_group_name = self.ui.sentinelMasterGroupNameEdit.text()
         current_connection.sentinel_redis_node_password = self.ui.sentinelRedisNodePasswordEdit.text()
 
-        current_connection.name = self.ui.connectionNameEdit.text() if self.ui.connectionNameEdit.text() else (
-                current_connection.host + ":" + str(current_connection.port))
+        current_connection.name = (
+            self.ui.connectionNameEdit.text()
+            if self.ui.connectionNameEdit.text()
+            else (current_connection.host + ":" + str(current_connection.port))
+        )
 
         res, error = add_or_edit_connections(current_connection, is_create)
         if res:
@@ -126,10 +133,10 @@ class AddOrEditConnectionDialog(QDialog):
                 self.parent().ui.connectionList.addItem(current_connection.name, current_connection.id)
             else:
                 self.parent().ui.connectionList.setItemText(self.connection_index, current_connection.name)
-            QMessageBox.information(self, 'Alert', 'Success', QMessageBox.StandardButton.Ok)
+            QMessageBox.information(self, "Alert", "Success", QMessageBox.StandardButton.Ok)
             return
         print(error)
-        QMessageBox.information(self, 'Alert', 'Failed', QMessageBox.StandardButton.Ok)
+        QMessageBox.information(self, "Alert", "Failed", QMessageBox.StandardButton.Ok)
 
     def ssh_private_key_clicked(self):
         file_name = self._open_file_dialog("please select the private key")
@@ -150,12 +157,12 @@ class AddOrEditConnectionDialog(QDialog):
     def _open_file_dialog(self, title):
         platform = sys.platform
         print(f"platform: {platform}")
-        path = './'
-        if platform.startswith('linux'):
-            path = '~/Downloads'
-        elif platform.startswith('win'):
-            path = 'C:/'
-        elif platform.startswith('darwin'):
-            path = '~/Downloads'
+        path = "./"
+        if platform.startswith("linux"):
+            path = "~/Downloads"
+        elif platform.startswith("win"):
+            path = "C:/"
+        elif platform.startswith("darwin"):
+            path = "~/Downloads"
         file_path, _ = QFileDialog.getOpenFileName(self, title, path, "")
         return file_path

@@ -30,6 +30,32 @@ mainly with `QT Pyside6` + `SQLAlchemy` + `redis-py`
 4. Content management (Add, Delete, Edit, Copy)
 5. String content format: raw string, Json, Django pickle
 
+## Development
+
+Dependencies are managed with [uv](https://docs.astral.sh/uv/) (Python 3.11).
+
+```bash
+uv sync                      # create .venv with runtime + dev dependencies
+uv run python Reedis.py      # launch the app
+uv run pytest --cov          # run tests with coverage
+uv run ruff check . && uv run ruff format .   # lint & format
+```
+
+Packaging (Nuitka) lives in its own dependency group:
+
+```bash
+uv sync --group build
+uv run bash script/nuitka.sh           # macOS .app   (script/create_dmg.sh for the dmg)
+uv run bash script/nuitka_linux.sh     # Linux
+uv run bash script/nuitka_windows.sh   # Windows (Git Bash)
+```
+
+Settings live in `~/.reedis/reedis.db`; set `REEDIS_HOME` to use another directory,
+and `REEDIS_SQL_ECHO=1` to log SQL. Schema changes go in `core/migrations.py`.
+
+CI runs lint and tests on Linux / macOS / Windows for every push and PR;
+pushing a `v*` tag builds packages for all three platforms.
+
 ## Need Tested Feature
 
 - [x] Redis Connection with SSH

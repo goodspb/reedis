@@ -6,7 +6,6 @@ from core.redis_data_handler.redis_data_handler import RedisDataHandler
 
 
 class ListHandler(RedisDataHandler, ABC):
-
     def update_content(self, key: str, *args, **kw):
         count = kw.get("count", 100)
         model = self.window.ui.contentTable.model()
@@ -20,11 +19,11 @@ class ListHandler(RedisDataHandler, ABC):
             self.window.ui.loadMoreContentButton.setDisabled(True)
             self.window.current_cursor = -1
         print(f"key_click, redis_list_index: {self.window.current_cursor}, list value: {lst}")
-        model.setHorizontalHeaderLabels(['Value'])
+        model.setHorizontalHeaderLabels(["Value"])
         index = model.rowCount()
         for item in lst:
             model.insertRow(index)
-            model.setData(model.index(index, 0), item.decode('utf-8', errors='ignore'))
+            model.setData(model.index(index, 0), item.decode("utf-8", errors="ignore"))
             index += 1
 
     def delete_content(self, key: str, current_index, current_data, *args, **kw):

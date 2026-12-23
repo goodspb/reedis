@@ -6,7 +6,6 @@ from core.redis_data_handler.redis_data_handler import RedisDataHandler
 
 
 class ZsetHandler(RedisDataHandler, ABC):
-
     def update_content(self, key: str, *args, **kw):
         count = kw.get("count", 100)
         scan_search_keyword = kw.get("scan_search_keyword")
@@ -24,12 +23,12 @@ class ZsetHandler(RedisDataHandler, ABC):
             self.window.ui.loadMoreContentButton.setDisabled(True)
         else:
             self.window.current_cursor = cursor
-        model.setHorizontalHeaderLabels(['Score', 'Member'])
+        model.setHorizontalHeaderLabels(["Score", "Member"])
         index = model.rowCount()
         for item in lst:
             member, score = item
             model.insertRow(index)
-            model.setData(model.index(index, 0), member.decode('utf-8', errors='ignore'))
+            model.setData(model.index(index, 0), member.decode("utf-8", errors="ignore"))
             model.setData(model.index(index, 1), score)
             index += 1
 

@@ -6,7 +6,6 @@ from core.redis_data_handler.redis_data_handler import RedisDataHandler
 
 
 class HashHandler(RedisDataHandler, ABC):
-
     def update_content(self, key: str, *args, **kw):
         count = kw.get("count", 100)
         scan_search_keyword = kw.get("scan_search_keyword")
@@ -23,12 +22,12 @@ class HashHandler(RedisDataHandler, ABC):
             self.window.ui.loadMoreContentButton.setDisabled(True)
         else:
             self.window.current_cursor = cursor
-        model.setHorizontalHeaderLabels(['Key', 'Value'])
+        model.setHorizontalHeaderLabels(["Key", "Value"])
         index = model.rowCount()
         for k, v in lst.items():
             model.insertRow(index)
-            model.setData(model.index(index, 0), k.decode('utf-8', errors='ignore'))
-            model.setData(model.index(index, 1), v.decode('utf-8', errors='ignore'))
+            model.setData(model.index(index, 0), k.decode("utf-8", errors="ignore"))
+            model.setData(model.index(index, 1), v.decode("utf-8", errors="ignore"))
             index += 1
 
     def delete_content(self, key: str, current_index, current_data, *args, **kw):

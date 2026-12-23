@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 APP_NAME=Reedis
 
@@ -11,6 +12,7 @@ python -m nuitka \
           --enable-plugin=pyside6\
           --linux-icon=./resource/icons/icons.ico\
           --output-dir=$BUILD_PATH\
+          --assume-yes-for-download \
           --disable-console \
           --static-libpython=no \
           Reedis.py

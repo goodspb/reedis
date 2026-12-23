@@ -1,24 +1,24 @@
-from typing import Optional, Type
+import logging
+import os
 
-from sqlalchemy import create_engine, MetaData, Table, text
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy import Boolean, Column, Integer, String
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import Boolean, Column, Engine, Integer, String, create_engine
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
+from core.migrations import migrate
 from util.setting_util import get_user_setting_dir
 
-db_file = get_user_setting_dir() + "reedis.db"
-print(f"db_file: {db_file}")
+logger = logging.getLogger(__name__)
 
-engine = create_engine(f'sqlite:///{db_file}?check_same_thread=False', echo=True)
+DB_FILE_NAME = "reedis.db"
+SQL_ECHO_ENV = "REEDIS_SQL_ECHO"
 
 Base = declarative_base()
 
 
 class Connection(Base):
-    __tablename__ = 'connections'
+    __tablename__ = "connections"
     id = Column(Integer, primary_key=True, autoincrement="auto", index=True)
-    host = Column(String(255), )
+    host = Column(String(255))
     port = Column(Integer, default=6379)
     username = Column(String(255), default="")
     password = Column(String(255), default="")
@@ -42,52 +42,61 @@ class Connection(Base):
     name = Column(String(255), default="")
 
 
-Base.metadata.create_all(engine, checkfirst=True)
-
-# Get a reference to the existing table
-metadata = MetaData()
-metadata.bind = engine
-connection_table = Table('connections', metadata, autoload_with=engine)
-
-# Add the new column
-with engine.begin() as connection:
-    if not any(column.name == 'name' for column in connection_table.columns):
-        connection.execute(text('ALTER TABLE connections ADD COLUMN name VARCHAR(255) DEFAULT ""'))
-
-SessionLocal = sessionmaker(
-    bind=engine,
-    autoflush=False,
-    autocommit=False
-)
-
-session = SessionLocal()
+_engine: Engine | None = None
+_session: Session | None = None
 
 
-def get_db_session():
-    return session
+def default_db_url() -> str:
+    return f"sqlite:///{get_user_setting_dir()}{DB_FILE_NAME}"
 
 
-def get_connections() -> list[Type[Connection]]:
+def init_db(db_url: str | None = None) -> Session:
+    """(Re)initialise the settings database: create the engine, run migrations, open the session."""
+    global _engine, _session
+    close_db()
+    url = db_url or default_db_url()
+    # Off by default: SQL echo would print stored passwords to the console.
+    echo = os.environ.get(SQL_ECHO_ENV) == "1"
+    _engine = create_engine(url, echo=echo, connect_args={"check_same_thread": False})
+    version = migrate(_engine)
+    logger.info("settings database ready at %s (schema v%d)", url, version)
+    _session = sessionmaker(bind=_engine, autoflush=False, autocommit=False)()
+    return _session
+
+
+def close_db() -> None:
+    global _engine, _session
+    if _session is not None:
+        _session.close()
+        _session = None
+    if _engine is not None:
+        _engine.dispose()
+        _engine = None
+
+
+def get_db_session() -> Session:
+    return _session if _session is not None else init_db()
+
+
+def get_connections() -> list[Connection]:
     return get_db_session().query(Connection).all()
 
 
-def get_connection(cid) -> Optional[Connection]:
+def get_connection(cid) -> Connection | None:
     if not cid:
         return None
     return get_db_session().query(Connection).filter_by(id=cid).first()
 
 
-def add_or_edit_connections(connection: Connection, create=False) -> (bool, str):
+def add_or_edit_connections(connection: Connection, create=False) -> tuple[bool, str]:
     s = get_db_session()
-    # add
     if create:
         s.add(connection)
-    # update
     s.commit()
-    return True, ''
+    return True, ""
 
 
-def delete_connection(cid):
+def delete_connection(cid) -> bool:
     s = get_db_session()
     connection = get_connection(cid)
     if not connection:

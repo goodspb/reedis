@@ -5,7 +5,6 @@ from redis import Redis
 
 
 class RedisDataHandler(ABC):
-
     def __init__(self, r: Redis, window):
         self.r = r
         self.window = window

@@ -16,25 +16,25 @@ class AddMemberDialog(QDialog):
         self.parent = parent
         self.ui.buttonBox.accepted.connect(self.save_member_clicked)
         if not self.r or not self.shown_redis_key:
-            QMessageBox.warning(self, 'Error', 'Can\'t find current redis key', QMessageBox.StandardButton.Ok)
+            QMessageBox.warning(self, "Error", "Can't find current redis key", QMessageBox.StandardButton.Ok)
             return
         self.key = self.shown_redis_key["key"]
         self.key_type = self.shown_redis_key["type"]
-        if self.key_type == 'list':
+        if self.key_type == "list":
             self._hide_field_layout()
             self._hide_score_layout()
             self._hide_id_layout()
-        elif self.key_type == 'hash':
+        elif self.key_type == "hash":
             self._hide_score_layout()
             self._hide_id_layout()
-        elif self.key_type == 'set':
+        elif self.key_type == "set":
             self._hide_field_layout()
             self._hide_score_layout()
             self._hide_id_layout()
-        elif self.key_type == 'zset':
+        elif self.key_type == "zset":
             self._hide_field_layout()
             self._hide_id_layout()
-        elif self.key_type == 'stream':
+        elif self.key_type == "stream":
             self._hide_field_layout()
             self._hide_score_layout()
 
@@ -55,15 +55,15 @@ class AddMemberDialog(QDialog):
         score = self.ui.ScoreInput.text()
         stream_id = self.ui.IdInput.text()
         value = self.ui.ValueTextEdit.toPlainText()
-        if self.key_type == 'list':
+        if self.key_type == "list":
             self.r.rpush(self.key, value)
-        elif self.key_type == 'hash':
+        elif self.key_type == "hash":
             self.r.hset(self.key, field, value)
-        elif self.key_type == 'set':
+        elif self.key_type == "set":
             self.r.sadd(self.key, value)
-        elif self.key_type == 'zset':
+        elif self.key_type == "zset":
             self.r.zadd(self.key, {value: score})
-        elif self.key_type == 'stream':
+        elif self.key_type == "stream":
             try:
                 fields = json.loads(value)
                 if type(fields) is list:
@@ -73,8 +73,8 @@ class AddMemberDialog(QDialog):
                         new_fields[f"{index}"] = str(v)
                         index += 1
                     fields = new_fields
-            except Exception as e:
-                QMessageBox.warning(self, 'Error', 'Value must be Json Object.', QMessageBox.StandardButton.Ok)
+            except Exception:
+                QMessageBox.warning(self, "Error", "Value must be Json Object.", QMessageBox.StandardButton.Ok)
                 return
             self.r.xadd(self.key, fields, stream_id)
         self.parent._update_content(self.r, self.key, self.key_type)

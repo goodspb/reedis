@@ -1,21 +1,19 @@
-# This Python file uses the following encoding: utf-8
 import json
 
-from PySide6.QtCore import QStringListModel, QModelIndex, Qt, QPoint
-from PySide6.QtGui import QStandardItemModel, QAction, QCursor
-from PySide6.QtWidgets import QMainWindow, QMessageBox, QMenu, QHeaderView
-
-from common.constant import CONNECTED_LABEL, DISCONNECT_BTN, CONNECT_BTN
-from core.database_handler import get_connections, get_connection, delete_connection
-from dialog.add_member_dialog import AddMemberDialog
-from dialog.add_or_edit_connection_dialog import AddOrEditConnectionDialog
-from dialog.add_key_dialog import AddKeyDialog
-from dialog.contact_dialog import ContactDialog
-from core.redis_data_handler.redis_data_handler_factory import RedisDataHandlerFactory
-from core.redis_handler import get_redis_connection, get_dbs, get_keys
-from ui.ui_main import Ui_MainWindow
+from PySide6.QtCore import QModelIndex, QPoint, QStringListModel, Qt
+from PySide6.QtGui import QAction, QCursor, QStandardItemModel
+from PySide6.QtWidgets import QHeaderView, QMainWindow, QMenu, QMessageBox
 from redis import Redis
 
+from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
+from core.database_handler import delete_connection, get_connection, get_connections
+from core.redis_data_handler.redis_data_handler_factory import RedisDataHandlerFactory
+from core.redis_handler import get_dbs, get_keys, get_redis_connection
+from dialog.add_key_dialog import AddKeyDialog
+from dialog.add_member_dialog import AddMemberDialog
+from dialog.add_or_edit_connection_dialog import AddOrEditConnectionDialog
+from dialog.contact_dialog import ContactDialog
+from ui.ui_main import Ui_MainWindow
 
 # Important:
 # You need to run the following command to generate the ui_form.py file
@@ -122,18 +120,18 @@ class MainWindow(QMainWindow):
 
         if self.ui.connectButton.text() == DISCONNECT_BTN:
             self.connected_redis = None
-            del (self.connected_redis_dict[current_data])
+            del self.connected_redis_dict[current_data]
             self._clear_connection_info()
             return
 
         current_connection = get_connection(current_data)
         if not current_connection:
-            QMessageBox.warning(self, 'Error', 'Can not connect to redis.', QMessageBox.StandardButton.Ok)
+            QMessageBox.warning(self, "Error", "Can not connect to redis.", QMessageBox.StandardButton.Ok)
             return
 
         res, r = get_redis_connection(current_connection)
         if not res:
-            QMessageBox.warning(self, 'Error', 'Can not connect to redis.', QMessageBox.StandardButton.Ok)
+            QMessageBox.warning(self, "Error", "Can not connect to redis.", QMessageBox.StandardButton.Ok)
             return
 
         # connect success
@@ -166,8 +164,9 @@ class MainWindow(QMainWindow):
         self.ui.deleteButton.setDisabled(False)
         self.ui.editButton.setDisabled(False)
         self.ui.connectButton.setText(CONNECT_BTN)
-        self.ui.connectionList.setItemText(self.ui.connectionList.currentIndex(),
-                                           self.ui.connectionList.currentText().replace(CONNECTED_LABEL, ""))
+        self.ui.connectionList.setItemText(
+            self.ui.connectionList.currentIndex(), self.ui.connectionList.currentText().replace(CONNECTED_LABEL, "")
+        )
         self.ui.dbList.clear()
         self.ui.keyList.model().removeRows(0, self.ui.keyList.model().rowCount())
         self.ui.infoTable.model().removeRows(0, self.ui.infoTable.model().rowCount())
@@ -184,7 +183,7 @@ class MainWindow(QMainWindow):
         model = self.ui.infoTable.model()
         model.removeRows(0, model.rowCount())
         model.removeColumns(0, model.columnCount())
-        model.setHorizontalHeaderLabels(['Key', 'Value'])
+        model.setHorizontalHeaderLabels(["Key", "Value"])
         info_list = r.info()
         index = model.rowCount()
         search = self.ui.infoSearchLineEdit.text()
@@ -193,7 +192,7 @@ class MainWindow(QMainWindow):
                 continue
             model.insertRow(index)
             model.setData(model.index(index, 0), k)
-            if type(v) == dict:
+            if isinstance(v, dict):
                 v = json.dumps(v)
             model.setData(model.index(index, 1), v)
             index += 1
@@ -201,15 +200,16 @@ class MainWindow(QMainWindow):
 
     def add_or_edit_button_clicked(self):
         button = self.sender()
-        print(button.text() + ' was clicked')
+        print(button.text() + " was clicked")
         connection_id = None
         current_index = 0
-        if str(button.text()).lower() == 'edit':
+        if str(button.text()).lower() == "edit":
             current_index = self.ui.connectionList.currentIndex()
             connection_id = self.ui.connectionList.itemData(current_index)
             print(f"add_or_edit_button_clicked, connection_id:{connection_id}, current_index:{current_index}")
-        add_connection_dialog = AddOrEditConnectionDialog(connection_id=connection_id, connection_index=current_index,
-                                                          parent=self)
+        add_connection_dialog = AddOrEditConnectionDialog(
+            connection_id=connection_id, connection_index=current_index, parent=self
+        )
         add_connection_dialog.exec()
 
     def delete_button_clicked(self, s):
@@ -218,10 +218,10 @@ class MainWindow(QMainWindow):
         current_data = self.ui.connectionList.itemData(current_index)
         res = delete_connection(current_data)
         if not res:
-            QMessageBox.warning(self, 'Error', 'Can not delete connection.', QMessageBox.StandardButton.Ok)
+            QMessageBox.warning(self, "Error", "Can not delete connection.", QMessageBox.StandardButton.Ok)
             return
         self.ui.connectionList.removeItem(current_index)
-        QMessageBox.information(self, 'Success', 'delete connection successfully.', QMessageBox.StandardButton.Ok)
+        QMessageBox.information(self, "Success", "delete connection successfully.", QMessageBox.StandardButton.Ok)
 
     def db_list_selected(self, index):
         if not self.connected_redis:
@@ -250,7 +250,7 @@ class MainWindow(QMainWindow):
             return
         new_cursor, keys = get_keys(r, self.key_list_cursor, f"*{search_input}*" if search_input else "*", 100)
         if new_cursor == 0:
-            print(f"_search_input_key, end of the list")
+            print("_search_input_key, end of the list")
             self.key_list_cursor = -1
             self.ui.loadMoreKeyButton.setDisabled(True)
         else:
@@ -269,12 +269,9 @@ class MainWindow(QMainWindow):
         r = self.connected_redis_dict[self.connected_redis]
         key_type = r.type(k)
         print(f"key_click type: {key_type}")
-        key_type_str = key_type.decode('utf-8', errors='ignore')
+        key_type_str = key_type.decode("utf-8", errors="ignore")
         self.ui.typeShowInput.setText(key_type_str)
-        self.shown_redis_key = {
-            "key": k,
-            "type": key_type_str
-        }
+        self.shown_redis_key = {"key": k, "type": key_type_str}
         self._update_content(r, k, key_type_str)
 
     def key_double_clicked(self, index: QModelIndex):
@@ -296,7 +293,7 @@ class MainWindow(QMainWindow):
     def key_list_menu(self, point):
         print(f"key_list_menu: {point}")
         popMenu = QMenu()
-        popMenu.addAction(QAction(u'delete', self, triggered=self.key_delete))
+        popMenu.addAction(QAction("delete", self, triggered=self.key_delete))
         popMenu.exec(QCursor.pos())
 
     def key_delete(self):
@@ -339,7 +336,7 @@ class MainWindow(QMainWindow):
         redis_key = self.shown_redis_key
         if not r or not redis_key:
             return
-        self._update_content(r, redis_key['key'], redis_key['type'], False)
+        self._update_content(r, redis_key["key"], redis_key["type"], False)
 
     def save_content_clicked(self):
         r = self.connected_redis_dict[self.connected_redis]
@@ -350,12 +347,12 @@ class MainWindow(QMainWindow):
         # set ttl
         ttl_text = self.ui.ttlShowEditInput.text()
         print(f"text ttl:{ttl_text}")
-        if ttl_text != '-1' and not ttl_text.isdigit():
-            QMessageBox.warning(self, 'Error', 'TTL must be digit.', QMessageBox.StandardButton.Ok)
+        if ttl_text != "-1" and not ttl_text.isdigit():
+            QMessageBox.warning(self, "Error", "TTL must be digit.", QMessageBox.StandardButton.Ok)
             return
         ttl = int(ttl_text)
         # set Content if is String
-        if redis_key["type"] == 'string':
+        if redis_key["type"] == "string":
             key_value = self.ui.contentStrEdit.toPlainText()
             print(f"key_value:{key_value}")
             if ttl != -1:
@@ -373,7 +370,7 @@ class MainWindow(QMainWindow):
         redis_key = self.shown_redis_key
         if not r or not redis_key:
             return
-        self._update_content(r, redis_key['key'], redis_key['type'])
+        self._update_content(r, redis_key["key"], redis_key["type"])
 
     def load_more_key_clicked(self):
         self._search_input_key(from_start=False)
@@ -402,8 +399,8 @@ class MainWindow(QMainWindow):
     def table_content_list_menu(self, point):
         print(f"table_content_list_menu: {point}")
         popMenu = QMenu()
-        popMenu.addAction(QAction(u'copy', self, triggered=self.table_content_copy))
-        popMenu.addAction(QAction(u'delete', self, triggered=self.table_content_delete))
+        popMenu.addAction(QAction("copy", self, triggered=self.table_content_copy))
+        popMenu.addAction(QAction("delete", self, triggered=self.table_content_delete))
         popMenu.exec(QCursor.pos())
 
     def table_content_copy(self):
@@ -421,8 +418,8 @@ class MainWindow(QMainWindow):
         redis_key = self.shown_redis_key
         if not r or not redis_key:
             return
-        key = redis_key['key']
-        key_type = redis_key['type']
+        key = redis_key["key"]
+        key_type = redis_key["type"]
         # use redis data handler
         redis_data_handler = RedisDataHandlerFactory.get_data_handler(r, self, key_type)
         redis_data_handler.delete_content(key, current_index, current_data)
@@ -449,8 +446,8 @@ class MainWindow(QMainWindow):
         redis_key = self.shown_redis_key
         if not r or not redis_key:
             return
-        key = redis_key['key']
-        key_type = redis_key['type']
+        key = redis_key["key"]
+        key_type = redis_key["type"]
         # use redis data handler
         redis_data_handler = RedisDataHandlerFactory.get_data_handler(r, self, key_type)
         redis_data_handler.edit_content(key, index)
