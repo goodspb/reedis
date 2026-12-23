@@ -40,6 +40,7 @@ Supported systems (PySide6 6.12): macOS 14+ (Apple silicon & Intel), Linux with 
 uv sync                      # create .venv with runtime + dev dependencies
 uv run python Reedis.py      # launch the app
 uv run pytest --cov          # run tests with coverage
+REEDIS_INTEGRATION=1 uv run pytest tests/integration   # against real TLS / Sentinel / Cluster servers
 uv run ruff check . && uv run ruff format .   # lint & format
 ```
 
@@ -58,15 +59,12 @@ and `REEDIS_SQL_ECHO=1` to log SQL. Schema changes go in `core/migrations.py`.
 Logs go to stderr and `~/.reedis/logs/reedis.log` (rotated at 1 MB, 3 backups), uncaught
 errors and Qt warnings included; set `REEDIS_LOG_LEVEL=DEBUG` for more detail.
 
-CI runs lint and tests on Linux / macOS / Windows for every push and PR;
+The integration tests start their own `redis-server` processes (TLS with throwaway certificates,
+a master + replica + sentinel, a 3-node cluster, a Redis behind an in-process SSH server for
+password and key logins), so they need `redis-server` built with TLS and `redis-cli` on PATH, nothing else.
+
+CI runs lint and tests on Linux / macOS / Windows, plus the integration tests on Linux, for every push and PR;
 pushing a `v*` tag builds packages for all three platforms.
-
-## Need Tested Feature
-
-- [x] Redis Connection with SSH
-- [ ] Redis Connection with SSL
-- [ ] Redis Connection with Sentinel
-- [ ] Redis Connection with Cluster
 
 ## TODO List
 

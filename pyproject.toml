@@ -49,6 +49,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 qt_api = "pyside6"
 addopts = "-ra"
+markers = ["integration: needs real Redis deployments (REEDIS_INTEGRATION=1, see tests/integration)"]
 
 [tool.coverage.run]
 source = ["core", "dialog", "window", "util", "common"]

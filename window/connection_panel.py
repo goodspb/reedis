@@ -75,12 +75,9 @@ class ConnectionPanel(QObject):
             channel=CHANNEL_CONNECT,
         )
 
-    def _on_connected(self, connection_id: int, index: int, text: str, server: ConnectedServer | None) -> None:
+    def _on_connected(self, connection_id: int, index: int, text: str, server: ConnectedServer) -> None:
         self._ui.connectButton.setEnabled(True)
         feedback.set_status(self._window)
-        if server is None:
-            feedback.warn(self._window, CONNECT_FAILED)
-            return
         self._ws.add_server(connection_id, server)
         self._ui.connectionList.setItemText(index, text + CONNECTED_LABEL)
         if self._ui.connectionList.currentIndex() == index:  # user may have switched meanwhile

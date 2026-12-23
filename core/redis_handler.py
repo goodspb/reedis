@@ -16,10 +16,17 @@ logger = logging.getLogger(__name__)
 # Failures that mean "could not connect" (reported to the user) rather than a bug.
 CONNECT_ERRORS = (redis.RedisError, RedisClusterException, OSError)
 
+
+class ConnectError(Exception):
+    """Redis could not be reached or refused us; the message says where and why, for the user."""
+
+
 # Without timeouts a dead network blocks a worker thread (and app exit) forever.
 CONNECT_TIMEOUT_SECONDS = 10
 COMMAND_TIMEOUT_SECONDS = 30
 DEFAULT_DB_COUNT = 16
+# Only this machine may use the tunnel: on 0.0.0.0 (sshtunnel's default) anyone on the network could reach Redis.
+TUNNEL_LOCAL_BIND_ADDRESS = ("127.0.0.1", 0)
 
 ClientFactory = Callable[[int], redis.Redis]
 
@@ -89,6 +96,7 @@ def _start_tunnel(connection: Connection) -> sshtunnel.SSHTunnelForwarder:
         ssh_pkey=connection.ssh_private_key or None,
         ssh_private_key_password=connection.ssh_passphrase or None,
         remote_bind_address=(connection.host, int(connection.port)),
+        local_bind_address=TUNNEL_LOCAL_BIND_ADDRESS,
     )
     # Non-daemon threads would keep the process alive if the tunnel is ever left running.
     tunnel.daemon_forward_servers = True
@@ -112,25 +120,25 @@ def _create_client(connection: Connection, host: str, port: int) -> tuple[redis.
             )
 
         return master(0), master
-    options = {
-        "host": host,
-        "port": port,
-        "password": connection.password or None,
-        "ssl": connection.ssl,
-        "ssl_keyfile": connection.ssl_private_key or None,
-        "ssl_certfile": connection.ssl_public_key or None,
-        "ssl_ca_path": connection.ssl_authority or None,
-        **timeouts,
-    }
+    options = {"host": host, "port": port, "password": connection.password or None, **timeouts}
+    if connection.ssl:
+        options |= {
+            "ssl": True,
+            "ssl_keyfile": connection.ssl_private_key or None,
+            "ssl_certfile": connection.ssl_public_key or None,
+            # The dialog picks a CA *file*: ssl_ca_certs. (ssl_ca_path expects a directory of hashed certs.)
+            "ssl_ca_certs": connection.ssl_authority or None,
+        }
     if connection.cluster:
-        return RedisCluster(db=0, **options), None
+        return RedisCluster(**options), None  # no db argument: cluster mode only has db 0 and rejects it
     return redis.Redis(db=0, **options), lambda db: redis.Redis(db=db, **options)
 
 
-def open_redis_session(connection: Connection) -> RedisSession | None:
-    """Connect (through an SSH tunnel if configured) and ping. Returns None if Redis is unreachable.
+def open_redis_session(connection: Connection) -> RedisSession:
+    """Connect (through an SSH tunnel if configured) and ping.
 
-    Anything opened along the way is released again on failure.
+    Raises ConnectError, saying why, if Redis is unreachable or refuses us (bad password, TLS
+    certificate, SSH...). Anything opened along the way is released again on failure.
     """
     tunnel = None
     client = None
@@ -149,7 +157,7 @@ def open_redis_session(connection: Connection) -> RedisSession | None:
             _stop_tunnel(tunnel)
         if isinstance(error, (sshtunnel.BaseSSHTunnelForwarderError, *CONNECT_ERRORS)):
             logger.warning("cannot connect to redis %s:%s: %s", host, port, error)
-            return None
+            raise ConnectError(f"Can not connect to {connection.host}:{connection.port}: {error}") from error
         raise
 
 
@@ -160,11 +168,9 @@ class ConnectedServer:
     db_count: int
 
 
-def connect_and_describe(connection: Connection) -> ConnectedServer | None:
-    """Open a session and fetch what the connection panel shows. None if Redis is unreachable."""
+def connect_and_describe(connection: Connection) -> ConnectedServer:
+    """Open a session and fetch what the connection panel shows. Raises ConnectError if unreachable."""
     session = open_redis_session(connection)
-    if session is None:
-        return None
     try:
         return ConnectedServer(session, session.client.info(), get_dbs(session.client))
     except BaseException:
@@ -192,8 +198,30 @@ def get_dbs(r) -> int:
     return max([DEFAULT_DB_COUNT, *(n + 1 for n in used)])
 
 
-def get_keys(r, cursor=0, match_text="*", count=100) -> tuple[int, list[bytes]]:
+# Where a key listing continues: SCAN's integer cursor, or for a cluster the (node, cursor) pairs of
+# nodes not finished yet. 0 means start (as input) / every key listed (as output).
+KeyCursor = int | tuple[tuple[str, int], ...]
+
+
+def get_keys(r, cursor: KeyCursor = 0, match_text="*", count=100) -> tuple[KeyCursor, list[bytes]]:
     """One SCAN page. Keys stay raw bytes: decoding them would make binary keys unaddressable."""
     match_text = "*" if not match_text else match_text
+    if isinstance(r, RedisCluster):
+        return _get_cluster_keys(r, cursor, match_text, count)
     new_cursor, keys = r.scan(cursor=cursor, match=match_text, count=count)
     return new_cursor, list(keys)
+
+
+def _get_cluster_keys(r: RedisCluster, cursor: KeyCursor, match_text: str, count: int):
+    """Each primary holds its own keys and SCAN cursor: start on all of them, then continue node by node."""
+    if cursor == 0:
+        cursors, keys = r.scan(cursor=0, match=match_text, count=count)
+    else:
+        cursors, keys = {}, []
+        for name, node_cursor in cursor:
+            node = r.get_node(node_name=name)
+            node_cursors, page = r.scan(cursor=node_cursor, match=match_text, count=count, target_nodes=node)
+            cursors |= node_cursors
+            keys += page
+    remaining = tuple(sorted((name, c) for name, c in cursors.items() if c != 0))
+    return remaining or 0, list(keys)

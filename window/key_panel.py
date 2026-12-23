@@ -10,7 +10,7 @@ from common.raw_item import RAW_ROLE, raw_item
 from core.codec import to_display
 from core.key_writer import create_key
 from core.redis_data_handler.redis_data_handler import DEFAULT_PAGE_SIZE, typed_bytes
-from core.redis_handler import get_keys
+from core.redis_handler import KeyCursor, get_keys
 from dialog.add_key_dialog import AddKeyDialog
 from ui.ui_main import Ui_MainWindow
 from window import feedback
@@ -28,7 +28,7 @@ class KeyPanel(QObject):
         self._window = window
         self._ui = ui
         self._ws = workspace
-        self._cursor = 0
+        self._cursor: KeyCursor = 0
         self._renaming = None  # raw bytes of the key being renamed
         self._updating = False  # True while the panel itself writes to the model (not a user edit)
 
@@ -74,7 +74,7 @@ class KeyPanel(QObject):
     def load_more(self) -> None:
         self.search(from_start=False)
 
-    def _on_keys_loaded(self, result: tuple[int, list[bytes]]) -> None:
+    def _on_keys_loaded(self, result: tuple[KeyCursor, list[bytes]]) -> None:
         feedback.set_status(self._window)
         cursor, keys = result
         self._cursor = SCAN_DONE if cursor == 0 else cursor

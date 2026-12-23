@@ -72,7 +72,11 @@ def test_connect_runs_in_background_with_loading_state(async_window, qtbot, gate
 def test_failed_connect_reenables_button(async_window, qtbot, gate, monkeypatch):
     warnings = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a[2]))
-    monkeypatch.setattr(redis_handler, "open_redis_session", lambda connection: None)
+
+    def refuse(connection):
+        raise redis_handler.ConnectError("Can not connect to 127.0.0.1:6379: refused")
+
+    monkeypatch.setattr(redis_handler, "open_redis_session", refuse)
 
     async_window.ui.connectButton.click()
     qtbot.waitUntil(lambda: bool(warnings), timeout=TIMEOUT_MS)

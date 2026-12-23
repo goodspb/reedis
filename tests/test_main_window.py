@@ -117,14 +117,17 @@ def test_disconnect_one_keeps_other_open(qtbot, db, opened_sessions):
     assert [s.closed for s in opened_sessions] == [True, False]
 
 
-def test_connect_failure_shows_warning(window, monkeypatch):
-    monkeypatch.setattr(redis_handler, "open_redis_session", lambda conn: None)
+def test_connect_failure_shows_the_reason(window, monkeypatch):
+    def refuse(conn):
+        raise redis_handler.ConnectError("Can not connect to 127.0.0.1:6379: invalid password")
+
+    monkeypatch.setattr(redis_handler, "open_redis_session", refuse)
     warnings = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a[2]))
 
     window.connections.toggle()
 
-    assert warnings
+    assert warnings == ["Can not connect to 127.0.0.1:6379: invalid password"]
     assert window.ui.connectButton.text() == CONNECT_BTN
 
 

@@ -9,12 +9,13 @@ from PySide6.QtWidgets import QMainWindow, QMessageBox
 from core.codec import to_display
 from core.content_loader import KeyNotFoundError
 from core.redis_data_handler.redis_data_handler_factory import UnsupportedTypeError
+from core.redis_handler import ConnectError
 from window.task_runner import TaskRunner
 
 logger = logging.getLogger(__name__)
 
 # Errors whose message is meant for the user as is; anything else is reported as a Redis error.
-EXPECTED_ERRORS = (KeyNotFoundError, UnsupportedTypeError)
+EXPECTED_ERRORS = (KeyNotFoundError, UnsupportedTypeError, ConnectError)
 SAVING_MESSAGE = "Saving…"
 
 

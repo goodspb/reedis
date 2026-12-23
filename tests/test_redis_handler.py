@@ -140,18 +140,44 @@ def test_open_session_success(clients):
 
 
 @pytest.mark.parametrize("error", [redis.ConnectionError("refused"), redis.AuthenticationError("bad password")])
-def test_open_session_ping_failure_returns_none_and_closes_client(clients, error):
+def test_open_session_failure_raises_connect_error_with_reason_and_closes_client(clients, error):
     clients.ping_error = error
 
-    assert redis_handler.open_redis_session(make_connection()) is None
+    with pytest.raises(redis_handler.ConnectError, match=str(error)) as raised:
+        redis_handler.open_redis_session(make_connection(host="h", port=7000))
+
+    assert "h:7000" in str(raised.value)
     assert clients.created[0].closed
 
 
-def test_cluster_flag_uses_redis_cluster(monkeypatch):
-    client = _Client()
-    monkeypatch.setattr(redis_handler, "RedisCluster", lambda **kw: client)
-    session = redis_handler.open_redis_session(make_connection(cluster=True))
-    assert session.client is client
+def test_cluster_flag_uses_redis_cluster_without_db(monkeypatch):
+    calls = []
+
+    def cluster(**kwargs):
+        calls.append(kwargs)
+        return _Client()
+
+    monkeypatch.setattr(redis_handler, "RedisCluster", cluster)
+    session = redis_handler.open_redis_session(make_connection(cluster=True, password="pw"))
+
+    assert session is not None
+    assert "db" not in calls[0]  # RedisCluster rejects db outright: cluster mode only has db 0
+    assert calls[0]["password"] == "pw"
+
+
+def test_ssl_authority_file_is_used_as_the_ca_bundle(clients):
+    conn = make_connection(ssl=True, ssl_authority="/certs/ca.crt", ssl_public_key="/c.crt", ssl_private_key="/c.key")
+    redis_handler.open_redis_session(conn)
+
+    kwargs = clients.created[0].kwargs
+    assert kwargs["ssl_ca_certs"] == "/certs/ca.crt"  # a file; ssl_ca_path would expect a directory
+    assert "ssl_ca_path" not in kwargs
+    assert (kwargs["ssl_certfile"], kwargs["ssl_keyfile"]) == ("/c.crt", "/c.key")
+
+
+def test_plain_connection_sends_no_ssl_options(clients):
+    redis_handler.open_redis_session(make_connection())
+    assert not any(k.startswith("ssl_") for k in clients.created[0].kwargs)
 
 
 def test_sentinel_uses_master_for(monkeypatch):
@@ -192,6 +218,7 @@ def test_ssh_session_redirects_through_local_tunnel(tunnel_cls, clients):
     assert tunnel.ssh_address == ("bastion", 22)
     assert tunnel.kwargs["remote_bind_address"] == ("10.0.0.5", 6379)
     assert tunnel.kwargs["ssh_pkey"] is None
+    assert tunnel.kwargs["local_bind_address"] == ("127.0.0.1", 0)
     client = clients.created[0]
     assert (client.kwargs["host"], client.kwargs["port"]) == ("127.0.0.1", 50000)
 
@@ -205,10 +232,11 @@ def test_ssh_tunnel_threads_are_daemons(tunnel_cls, clients):
     assert tunnel.daemon_transport is True
 
 
-def test_ssh_tunnel_start_failure_returns_none(tunnel_cls, clients):
+def test_ssh_tunnel_start_failure_raises_connect_error(tunnel_cls, clients):
     tunnel_cls.start_error = redis_handler.sshtunnel.BaseSSHTunnelForwarderError("no route")
 
-    assert redis_handler.open_redis_session(_ssh_connection()) is None
+    with pytest.raises(redis_handler.ConnectError):
+        redis_handler.open_redis_session(_ssh_connection())
     assert clients.created == []
 
 
@@ -216,7 +244,8 @@ def test_ssh_tunnel_stopped_when_redis_ping_fails(tunnel_cls, clients):
     """Regression: the tunnel used to leak when it came up but Redis was unreachable."""
     clients.ping_error = redis.ConnectionError("refused")
 
-    assert redis_handler.open_redis_session(_ssh_connection()) is None
+    with pytest.raises(redis_handler.ConnectError):
+        redis_handler.open_redis_session(_ssh_connection())
     assert tunnel_cls.instances[0].stopped
     assert clients.created[0].closed
 
@@ -390,8 +419,12 @@ def test_connect_and_describe_returns_info_and_db_count(monkeypatch, fake_redis)
 
 
 def test_connect_and_describe_unreachable(monkeypatch):
-    monkeypatch.setattr(redis_handler, "open_redis_session", lambda conn: None)
-    assert redis_handler.connect_and_describe(make_connection()) is None
+    def unreachable(conn):
+        raise redis_handler.ConnectError("Can not connect to h:1: refused")
+
+    monkeypatch.setattr(redis_handler, "open_redis_session", unreachable)
+    with pytest.raises(redis_handler.ConnectError, match="refused"):
+        redis_handler.connect_and_describe(make_connection())
 
 
 def test_connect_and_describe_closes_session_if_describe_fails(monkeypatch):
@@ -405,3 +438,56 @@ def test_connect_and_describe_closes_session_if_describe_fails(monkeypatch):
     with pytest.raises(redis.ConnectionError):
         redis_handler.connect_and_describe(make_connection())
     assert session.closed
+
+
+# --- cluster key listing ------------------------------------------------------------------------
+
+
+class _FakeCluster(redis_handler.RedisCluster):
+    """Two primaries with their own SCAN cursors, shaped like redis-py's cluster SCAN replies."""
+
+    def __init__(self, keys_by_node: dict[str, list[bytes]], page: int):
+        self.keys_by_node = keys_by_node
+        self.page = page
+        self.calls = []
+
+    def get_node(self, node_name=None, **kwargs):
+        return node_name
+
+    def _scan_node(self, name, cursor):
+        keys = self.keys_by_node[name][cursor : cursor + self.page]
+        following = cursor + self.page
+        return (following if following < len(self.keys_by_node[name]) else 0), keys
+
+    def scan(self, cursor=0, match=None, count=None, target_nodes=None, **kwargs):
+        self.calls.append((cursor, target_nodes))
+        nodes = [target_nodes] if target_nodes else list(self.keys_by_node)
+        cursors, keys = {}, []
+        for name in nodes:
+            cursors[name], page = self._scan_node(name, cursor)
+            keys += page
+        return cursors, keys
+
+
+def test_get_keys_pages_through_every_cluster_node():
+    cluster = _FakeCluster({"a:1": [b"a1", b"a2", b"a3"], "b:2": [b"b1", b"b2", b"b3", b"b4", b"b5"]}, page=2)
+
+    cursor, seen, pages = 0, [], 0
+    while True:
+        cursor, keys = redis_handler.get_keys(cluster, cursor, "*", 2)
+        seen += keys
+        pages += 1
+        if cursor == 0:
+            break
+        assert pages < 10, "never finished"
+
+    assert sorted(seen) == [b"a1", b"a2", b"a3", b"b1", b"b2", b"b3", b"b4", b"b5"]
+    assert pages == 3
+    assert cluster.calls[0] == (0, None)  # first page: every primary at once
+    assert all(target for _, target in cluster.calls[1:])  # then only nodes with keys left
+
+
+def test_cluster_cursor_is_immutable():
+    cluster = _FakeCluster({"a:1": [b"a1", b"a2", b"a3"]}, page=2)
+    cursor, _ = redis_handler.get_keys(cluster, 0, "*", 2)
+    assert cursor == (("a:1", 2),)

@@ -1,0 +1,169 @@
+"""Everything Reedis does, against real TLS, mutual-TLS, Sentinel and Cluster deployments."""
+
+import uuid
+
+import pytest
+
+from core.codec import to_display
+from core.content_loader import load_content
+from core.redis_data_handler.redis_data_handler import Page, StringValue
+from core.redis_data_handler.redis_data_handler_factory import get_handler
+from core.redis_handler import ConnectError, connect_and_describe, get_keys, open_redis_session
+from tests.integration.conftest import connection
+
+KEY_COUNT = 250  # more than one SCAN page, spread over every cluster node
+
+
+@pytest.fixture
+def session(deployment):
+    kind, conn = deployment
+    opened = open_redis_session(conn)
+    yield kind, opened
+    opened.close()
+
+
+@pytest.fixture
+def prefix(session):
+    """A key prefix of this test's own; its keys are removed afterwards."""
+    _, opened = session
+    value = f"it:{uuid.uuid4().hex[:8]}:"
+    yield value
+    keys = list(opened.client.scan_iter(match=f"{value}*"))
+    for key in keys:  # one by one: a cluster cannot DEL keys of different slots at once
+        opened.client.delete(key)
+
+
+def _shown(value) -> str:
+    return to_display(value) if isinstance(value, bytes) else str(value)
+
+
+def _all_keys(r, match: str) -> list[bytes]:
+    cursor, keys = 0, []
+    while True:
+        cursor, page = get_keys(r, cursor, match, 100)
+        keys += page
+        if cursor == 0:
+            return keys
+
+
+def test_connect_and_describe(deployment):
+    kind, conn = deployment
+    server = connect_and_describe(conn)
+    try:
+        assert server.info["redis_version"]
+        assert server.db_count == (1 if kind == "cluster" else 16)
+    finally:
+        server.session.close()
+
+
+def test_listing_keys_pages_through_every_key(session, prefix):
+    _, opened = session
+    r = opened.client
+    for i in range(KEY_COUNT):
+        r.set(f"{prefix}{i}", i)
+
+    keys = _all_keys(r, f"{prefix}*")
+
+    assert sorted(keys) == sorted(f"{prefix}{i}".encode() for i in range(KEY_COUNT))
+
+
+@pytest.mark.parametrize(
+    ("key_type", "setup", "expected"),
+    [
+        ("string", lambda r, k: r.set(k, "hello"), "hello"),
+        ("list", lambda r, k: r.rpush(k, "a", "b"), [["a"], ["b"]]),
+        ("hash", lambda r, k: r.hset(k, mapping={"f": "v"}), [["f", "v"]]),
+        ("set", lambda r, k: r.sadd(k, "m"), [["m"]]),
+        ("zset", lambda r, k: r.zadd(k, {"m": 2}), [["m", "2.0"]]),  # score shown as float
+    ],
+)
+def test_loading_each_type(session, prefix, key_type, setup, expected):
+    _, opened = session
+    key = f"{prefix}{key_type}".encode()
+    setup(opened.client, key)
+
+    loaded = load_content(opened.client, key, view="Raw")
+
+    assert loaded.key_type == key_type
+    if isinstance(loaded.value, StringValue):
+        assert loaded.value.text == expected
+    else:
+        assert isinstance(loaded.value, Page)
+        assert [[_shown(cell.value) for cell in row] for row in loaded.value.rows] == expected
+
+
+def test_stream_loads(session, prefix):
+    _, opened = session
+    key = f"{prefix}stream".encode()
+    opened.client.xadd(key, {"f": "v"})
+    loaded = load_content(opened.client, key, view="Raw")
+    assert loaded.key_type == "stream"
+    assert len(loaded.value.rows) == 1
+
+
+def test_edits_reach_the_server(session, prefix):
+    _, opened = session
+    r = opened.client
+    string_key, hash_key, list_key = (f"{prefix}{n}".encode() for n in ("s", "h", "l"))
+    r.set(string_key, "old")
+    r.hset(hash_key, mapping={"a": "1"})
+    r.rpush(list_key, "x", "y")
+
+    get_handler("string").save(r, string_key, "new", 100)
+    get_handler("hash").edit_cell(r, hash_key, 0, 0, "b", [b"a", b"1"])
+    get_handler("list").delete_row(r, list_key, 0, (b"x",))
+
+    assert r.get(string_key) == b"new" and 0 < r.ttl(string_key) <= 100
+    assert r.hgetall(hash_key) == {b"b": b"1"}
+    assert r.lrange(list_key, 0, -1) == [b"y"]
+
+
+def test_rename_key(session, prefix):
+    _, opened = session
+    r = opened.client
+    old, new = f"{prefix}{{same}}old".encode(), f"{prefix}{{same}}new".encode()  # same cluster slot
+    r.set(old, 1)
+    assert r.renamenx(old, new)
+    assert r.get(new) == b"1"
+
+
+def test_other_dbs_are_separate(session, prefix):
+    kind, opened = session
+    if kind == "cluster":
+        with pytest.raises(ValueError, match="only serves db 0"):
+            opened.client_for_db(1)
+        return
+    key = f"{prefix}db1-only"
+    opened.client_for_db(1).set(key, 1)
+    try:
+        assert opened.client_for_db(1).get(key) == b"1"
+        assert opened.client.get(key) is None
+    finally:
+        opened.client_for_db(1).delete(key)
+
+
+def test_wrong_password_is_reported_with_the_reason(deployment):
+    kind, conn = deployment
+    if kind == "sentinel":
+        conn.sentinel_redis_node_password = "wrong"
+    else:
+        conn.password = "wrong"
+    with pytest.raises(ConnectError) as error:
+        open_redis_session(conn)
+    message = str(error.value).lower()
+    assert f":{conn.port}" in message
+    assert "password" in message or "auth" in message
+
+
+def test_mutual_tls_without_client_cert_is_refused(tls_mutual):
+    conn = connection(
+        port=tls_mutual.port, password=tls_mutual.password, ssl=True, ssl_authority=str(tls_mutual.files.ca)
+    )
+    with pytest.raises(ConnectError):
+        open_redis_session(conn)
+
+
+def test_untrusted_server_certificate_is_refused(tls_one_way):
+    conn = connection(port=tls_one_way.port, password=tls_one_way.password, ssl=True)  # no CA: not trusted
+    with pytest.raises(ConnectError, match="certificate"):
+        open_redis_session(conn)

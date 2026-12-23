@@ -41,3 +41,22 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: uv run pytest --cov --cov-report=term --cov-fail-under=80
+
+  # Real TLS / mutual-TLS / Sentinel / Cluster deployments, started by tests/integration.
+  integration:
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      REEDIS_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Redis and Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y redis-server redis-tools libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+          redis-server --version
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pytest tests/integration -v
