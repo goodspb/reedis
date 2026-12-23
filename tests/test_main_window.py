@@ -266,7 +266,7 @@ def test_stream_content_and_delete(connected, fake_redis):
 
     assert table_rows(connected) == [[stream_id, '{"k": "v"}']]
     item = connected.ui.contentTable.model().item(0, 1)
-    assert not item.flags() & Qt.ItemIsEditable
+    assert not item.flags() & Qt.ItemFlag.ItemIsEditable
 
     connected.ui.contentTable.setCurrentIndex(connected.ui.contentTable.model().index(0, 0))
     connected.table_content_delete()

@@ -49,7 +49,7 @@ class MainWindow(QMainWindow):
 
         info_table_model = QStandardItemModel()
         info_table_header = self.ui.infoTable.horizontalHeader()
-        info_table_header.setSectionResizeMode(QHeaderView.Stretch)
+        info_table_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.ui.infoTable.setModel(info_table_model)
         self.ui.infoSearchLineEdit.textChanged.connect(self.info_search_text_changed)
 
@@ -67,7 +67,7 @@ class MainWindow(QMainWindow):
         self.ui.contentTable.doubleClicked.connect(self.table_content_double_clicked)
         content_table_model = QStandardItemModel()
         content_table_header = self.ui.contentTable.horizontalHeader()
-        content_table_header.setSectionResizeMode(QHeaderView.Stretch)
+        content_table_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         content_table_model.dataChanged.connect(self.table_content_edit)
         self.ui.contentTable.setModel(content_table_model)
         self.current_cursor = 0

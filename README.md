@@ -32,7 +32,10 @@ mainly with `QT Pyside6` + `SQLAlchemy` + `redis-py`
 
 ## Development
 
-Dependencies are managed with [uv](https://docs.astral.sh/uv/) (Python 3.11).
+Dependencies are managed with [uv](https://docs.astral.sh/uv/) (Python 3.14).
+
+Supported systems (PySide6 6.12): macOS 14+ (Apple silicon & Intel), Linux with glibc 2.34+
+(e.g. Ubuntu 22.04+), Windows 10+ (x64 / ARM64).
 
 ```bash
 uv sync                      # create .venv with runtime + dev dependencies

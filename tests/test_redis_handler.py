@@ -86,7 +86,7 @@ def test_cluster_flag_uses_redis_cluster(monkeypatch, fake_redis):
 
 
 class _FakeTunnel:
-    instances: list["_FakeTunnel"] = []
+    instances: list[_FakeTunnel] = []
 
     def __init__(self, ssh_address, **kwargs):
         self.ssh_address = ssh_address
@@ -159,10 +159,12 @@ def test_sentinel_uses_master_for(monkeypatch, fake_redis):
     assert calls == {"nodes": [("s1", 26379)], "master": ("mymaster", "pw")}
 
 
-def test_sshtunnel_is_compatible_with_installed_paramiko():
-    """sshtunnel 0.4.0 references paramiko.DSSKey (removed in paramiko 4); see constraint-dependencies."""
+def test_sshtunnel_loads_private_keys_with_installed_paramiko(tmp_path):
+    """Regression: sshtunnel 0.4.0 crashed on paramiko 4+ (removed DSSKey) while loading keys."""
     import paramiko
 
-    assert hasattr(paramiko, "DSSKey")
-    # Exercises sshtunnel's key loading path, which used to raise AttributeError.
-    redis_handler.sshtunnel.SSHTunnelForwarder.get_keys(allow_agent=False, host_pkey_directories=[])
+    paramiko.RSAKey.generate(2048).write_private_key_file(str(tmp_path / "id_rsa"))
+
+    keys = redis_handler.sshtunnel.SSHTunnelForwarder.get_keys(allow_agent=False, host_pkey_directories=[str(tmp_path)])
+
+    assert [type(k) for k in keys] == [paramiko.RSAKey]

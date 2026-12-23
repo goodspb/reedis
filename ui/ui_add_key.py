@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'add_key.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.5.1
+## Created by: Qt User Interface Compiler version 6.12.1
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -24,7 +24,7 @@ class Ui_AddKeyDialog(object):
         if not AddKeyDialog.objectName():
             AddKeyDialog.setObjectName(u"AddKeyDialog")
         AddKeyDialog.resize(293, 131)
-        sizePolicy = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        sizePolicy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(AddKeyDialog.sizePolicy().hasHeightForWidth())

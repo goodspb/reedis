@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'add_or_edit_connection.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.6.1
+## Created by: Qt User Interface Compiler version 6.12.1
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -25,7 +25,7 @@ class Ui_AddOrEditConnectionDialog(object):
         if not AddOrEditConnectionDialog.objectName():
             AddOrEditConnectionDialog.setObjectName(u"AddOrEditConnectionDialog")
         AddOrEditConnectionDialog.resize(444, 691)
-        sizePolicy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        sizePolicy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(AddOrEditConnectionDialog.sizePolicy().hasHeightForWidth())
@@ -140,8 +140,8 @@ class Ui_AddOrEditConnectionDialog(object):
 
         self.line = QFrame(AddOrEditConnectionDialog)
         self.line.setObjectName(u"line")
-        self.line.setFrameShape(QFrame.HLine)
-        self.line.setFrameShadow(QFrame.Sunken)
+        self.line.setFrameShape(QFrame.Shape.HLine)
+        self.line.setFrameShadow(QFrame.Shadow.Sunken)
 
         self.gridLayout.addWidget(self.line, 1, 0, 1, 1)
 
@@ -156,7 +156,7 @@ class Ui_AddOrEditConnectionDialog(object):
 
         self.horizontalLayout_4.addWidget(self.label_5)
 
-        self.horizontalSpacer = QSpacerItem(288, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
+        self.horizontalSpacer = QSpacerItem(288, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
         self.horizontalLayout_4.addItem(self.horizontalSpacer)
 
@@ -274,7 +274,7 @@ class Ui_AddOrEditConnectionDialog(object):
 
         self.horizontalLayout_9.addWidget(self.label_13)
 
-        self.horizontalSpacer_2 = QSpacerItem(288, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
+        self.horizontalSpacer_2 = QSpacerItem(288, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
         self.horizontalLayout_9.addItem(self.horizontalSpacer_2)
 
@@ -355,7 +355,7 @@ class Ui_AddOrEditConnectionDialog(object):
 
         self.horizontalLayout_13.addWidget(self.label_17)
 
-        self.horizontalSpacer_3 = QSpacerItem(288, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
+        self.horizontalSpacer_3 = QSpacerItem(288, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
         self.horizontalLayout_13.addItem(self.horizontalSpacer_3)
 

@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'main.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.5.1
+## Created by: Qt User Interface Compiler version 6.12.1
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -29,7 +29,7 @@ class Ui_MainWindow(object):
             MainWindow.setObjectName(u"MainWindow")
         MainWindow.resize(756, 598)
         icon = QIcon()
-        icon.addFile(u"../resource/icons/icons.icns", QSize(), QIcon.Normal, QIcon.Off)
+        icon.addFile(u"../resource/icons/icons.icns", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
         MainWindow.setWindowIcon(icon)
         self.actionAdd = QAction(MainWindow)
         self.actionAdd.setObjectName(u"actionAdd")
@@ -178,7 +178,7 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_5.addWidget(self.label)
 
-        self.horizontalSpacer_3 = QSpacerItem(288, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
+        self.horizontalSpacer_3 = QSpacerItem(288, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
         self.horizontalLayout_5.addItem(self.horizontalSpacer_3)
 
@@ -216,7 +216,7 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_4.addWidget(self.sizeLabel)
 
-        self.horizontalSpacer_2 = QSpacerItem(348, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
+        self.horizontalSpacer_2 = QSpacerItem(348, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
         self.horizontalLayout_4.addItem(self.horizontalSpacer_2)
 
@@ -225,7 +225,7 @@ class Ui_MainWindow(object):
 
         self.contentStrEdit = QTextEdit(self.contentStrEditPage)
         self.contentStrEdit.setObjectName(u"contentStrEdit")
-        sizePolicy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        sizePolicy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(self.contentStrEdit.sizePolicy().hasHeightForWidth())
@@ -237,7 +237,7 @@ class Ui_MainWindow(object):
         self.stackedContents.addWidget(self.contentStrEditPage)
         self.contentTablePage = QWidget()
         self.contentTablePage.setObjectName(u"contentTablePage")
-        sizePolicy1 = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        sizePolicy1 = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         sizePolicy1.setHorizontalStretch(0)
         sizePolicy1.setVerticalStretch(0)
         sizePolicy1.setHeightForWidth(self.contentTablePage.sizePolicy().hasHeightForWidth())
@@ -277,7 +277,7 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_3.addWidget(self.scanSearchLineEdit)
 
-        self.horizontalSpacer = QSpacerItem(40, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
+        self.horizontalSpacer = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
         self.horizontalLayout_3.addItem(self.horizontalSpacer)
 

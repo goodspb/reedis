@@ -30,10 +30,10 @@ class StreamHandler(RedisDataHandler, ABC):
             model.insertRow(index)
             model.setData(model.index(index, 0), stream_id.decode("utf-8", errors="ignore"))
             model_item = model.item(index, 0)
-            model_item.setFlags(model_item.flags() & ~Qt.ItemIsEditable)
+            model_item.setFlags(model_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             model.setData(model.index(index, 1), json.dumps(stream_value_dict_str))
             model_item2 = model.item(index, 1)
-            model_item2.setFlags(model_item2.flags() & ~Qt.ItemIsEditable)
+            model_item2.setFlags(model_item2.flags() & ~Qt.ItemFlag.ItemIsEditable)
             index += 1
 
     def delete_content(self, key: str, current_index, current_data, *args, **kw):
