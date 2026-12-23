@@ -112,6 +112,14 @@ def open_redis_session(connection: Connection) -> RedisSession | None:
         raise
 
 
+def apply_ttl(r, key: bytes, ttl: int) -> None:
+    """Expire ``key`` after ``ttl`` seconds; -1 removes any expiry."""
+    if ttl == -1:
+        r.persist(key)
+    else:
+        r.expire(key, ttl)
+
+
 def get_dbs(r):
     db_count = r.config_get("databases")["databases"]
     return int(db_count)

@@ -2,10 +2,10 @@ import json
 import logging
 import pprint
 
-from PySide6.QtCore import QModelIndex
+from redis import Redis
 
 from core.codec import is_text, to_display
-from core.redis_data_handler.redis_data_handler import RedisDataHandler
+from core.redis_data_handler.redis_data_handler import ContentKind, StringValue
 from core.safe_pickle import BlockedPickleError, safe_loads
 
 logger = logging.getLogger(__name__)
@@ -30,19 +30,16 @@ def render_string(raw: bytes, view: str) -> tuple[str, bool]:
     return to_display(raw), is_text(raw)
 
 
-class StringHandler(RedisDataHandler):
-    def update_content(self, key: bytes, *args, **kw):
-        ui = self.window.ui
-        ui.stackedContents.setCurrentIndex(1)
-        raw = self.r.get(key) or b""
-        ui.sizeLabel.setText(f"Size: {len(raw)}")
-        text, editable = render_string(raw, ui.contentTypeList.currentText())
-        # setPlainText: setText would interpret values that look like HTML.
-        ui.contentStrEdit.setPlainText(text)
-        ui.contentStrEdit.setReadOnly(not editable)
+class StringHandler:
+    kind = ContentKind.STRING
+    supports_match = False
+    supports_range = False
 
-    def delete_content(self, key: bytes, row: int):
-        return
+    def load(self, r: Redis, key: bytes, view: str) -> StringValue:
+        raw = r.get(key) or b""
+        text, editable = render_string(raw, view)
+        return StringValue(text, editable, len(raw))
 
-    def edit_content(self, key: bytes, index: QModelIndex, old_row: list):
-        return
+    def save(self, r: Redis, key: bytes, text: str, ttl: int) -> None:
+        """Store ``text``; ``ttl`` -1 means no expiry."""
+        r.set(key, text, ex=ttl if ttl != -1 else None)

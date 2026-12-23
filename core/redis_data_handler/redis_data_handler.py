@@ -1,63 +1,93 @@
-from abc import ABC, abstractmethod
+"""Per-type data access for the content panel. Pure data: no Qt, no window.
 
-from PySide6.QtCore import QModelIndex
-from PySide6.QtGui import QStandardItem
+Handlers are stateless. Paging state (the cursor) is passed in and the next cursor returned,
+so the caller decides where results go and the calls can run off the UI thread.
+"""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from enum import Enum, auto
+
 from redis import Redis
 
-from common.raw_item import RAW_ROLE, cell_value, text_to_bytes
-from core.codec import to_display
+from core.codec import is_text, to_display
+
+DEFAULT_PAGE_SIZE = 100
+
+
+class ContentKind(Enum):
+    STRING = auto()
+    TABLE = auto()
 
 
 class NameTakenError(Exception):
-    """A rename was refused because the target field/member/key already exists."""
+    """A rename was refused because the target key/field/member already exists. Nothing was changed."""
 
     def __init__(self, name: bytes):
         super().__init__(f"{to_display(name)!r} already exists")
         self.name = name
 
 
-class RedisDataHandler(ABC):
-    """Shows and edits one Redis data type in the main window.
+@dataclass(frozen=True)
+class Cell:
+    """One table cell. ``value`` is the original bytes for keys/fields/members/values, else a plain value."""
 
-    Table cells carry the original bytes in RAW_ROLE; every Redis call must use those, not the display text.
-    """
+    value: bytes | float | str
+    editable: bool = True
 
-    def __init__(self, r: Redis, window):
-        self.r = r
-        self.window = window
+    @classmethod
+    def raw(cls, value: bytes, editable: bool = True) -> Cell:
+        # Undecodable bytes can't be typed back losslessly, so they are never editable.
+        return cls(value, editable and is_text(value))
+
+
+@dataclass(frozen=True)
+class Page:
+    headers: tuple[str, ...]
+    rows: tuple[tuple[Cell, ...], ...]
+    next_cursor: int | None  # None: no more pages
+
+
+@dataclass(frozen=True)
+class StringValue:
+    text: str
+    editable: bool  # False when saving ``text`` back would not reproduce the stored bytes
+    size: int  # bytes
+
+
+class TableHandler(ABC):
+    """A Redis type shown as rows (list, hash, set, zset, stream)."""
+
+    kind = ContentKind.TABLE
+    supports_match = False  # SCAN-style MATCH filter
+    supports_range = False  # min/max id range (streams)
 
     @abstractmethod
-    def update_content(self, key: bytes, *args, **kw):
-        pass
+    def load_page(
+        self,
+        r: Redis,
+        key: bytes,
+        cursor: int,
+        *,
+        count: int = DEFAULT_PAGE_SIZE,
+        match: str = "*",
+        value_range: tuple[str, str] = ("-", "+"),
+    ) -> Page:
+        """Rows starting at ``cursor`` (0 for the first page)."""
 
     @abstractmethod
-    def delete_content(self, key: bytes, row: int):
-        pass
+    def delete_row(self, r: Redis, key: bytes, row: int, values: tuple) -> None:
+        """Delete the row at position ``row`` whose cell values (as loaded) are ``values``."""
 
-    @abstractmethod
-    def edit_content(self, key: bytes, index: QModelIndex, old_row: list):
-        """Apply the edit at ``index``; ``old_row`` holds the row's values from before the edit.
+    def edit_cell(self, r: Redis, key: bytes, row: int, column: int, text: str, old_row: tuple):
+        """Write the text typed into a cell; ``old_row`` holds the row's values before the edit.
 
-        Raises NameTakenError (having changed nothing) when a rename targets an existing name.
+        Returns the value now stored (bytes, or a number for numeric columns).
+        Raises NameTakenError, having changed nothing, when a rename targets an existing name.
         """
+        raise NotImplementedError(f"{type(self).__name__} cells are read-only")
 
-    # --- helpers for table-based types ---
 
-    @property
-    def _model(self):
-        return self.window.ui.contentTable.model()
-
-    def _append_row(self, items: list[QStandardItem]) -> None:
-        self._model.appendRow(items)
-
-    def _cell(self, row: int, column: int = 0):
-        return cell_value(self._model, row, column)
-
-    @staticmethod
-    def _typed_bytes(index: QModelIndex) -> bytes:
-        """Bytes of the text just typed into ``index``."""
-        return text_to_bytes(index.data())
-
-    def _store_raw(self, index: QModelIndex, raw: bytes) -> None:
-        """Record ``raw`` as the cell's value once Redis has accepted it."""
-        self._model.setData(index, raw, RAW_ROLE)
+def typed_bytes(text: str) -> bytes:
+    """Bytes for text the user typed (edits are only offered on UTF-8 cells)."""
+    return str(text).encode("utf-8")

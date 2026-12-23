@@ -1,33 +1,28 @@
 import json
 
-from PySide6.QtCore import QModelIndex
-from PySide6.QtGui import QStandardItem
+from redis import Redis
 
-from common.raw_item import raw_item
 from core.codec import to_display
-from core.redis_data_handler.redis_data_handler import RedisDataHandler
+from core.redis_data_handler.redis_data_handler import Cell, Page, TableHandler
 
 ENTRY_ID = 0
 
 
-class StreamHandler(RedisDataHandler):
-    def update_content(self, key: bytes, *args, **kw):
-        ui = self.window.ui
-        for widget in (ui.maxLabel, ui.maxLineEdit, ui.minLabel, ui.minLineEdit):
-            widget.show()
-        ui.stackedContents.setCurrentIndex(2)
-        # stream does not support pagination
-        ui.loadMoreContentButton.setDisabled(True)
-        entries = self.r.xrange(key, ui.minLineEdit.text(), ui.maxLineEdit.text())
-        self._model.setHorizontalHeaderLabels(["ID", "Value"])
-        for entry_id, fields in entries:
-            shown = json.dumps({to_display(k): to_display(v) for k, v in fields.items()}, ensure_ascii=False)
-            value = QStandardItem(shown)
-            value.setEditable(False)
-            self._append_row([raw_item(entry_id, editable=False), value])
+class StreamHandler(TableHandler):
+    supports_range = True
 
-    def delete_content(self, key: bytes, row: int):
-        self.r.xdel(key, self._cell(row, ENTRY_ID))
+    def load_page(self, r: Redis, key: bytes, cursor: int, *, value_range: tuple[str, str] = ("-", "+"), **_) -> Page:
+        # Not paged: the min/max id range bounds the result instead.
+        start, end = value_range
+        entries = r.xrange(key, start or "-", end or "+")
+        rows = tuple(
+            (
+                Cell.raw(entry_id, editable=False),
+                Cell(json.dumps({to_display(k): to_display(v) for k, v in fields.items()}, ensure_ascii=False), False),
+            )
+            for entry_id, fields in entries
+        )
+        return Page(("ID", "Value"), rows, None)
 
-    def edit_content(self, key: bytes, index: QModelIndex, old_row: list):
-        return
+    def delete_row(self, r: Redis, key: bytes, row: int, values: tuple) -> None:
+        r.xdel(key, values[ENTRY_ID])

@@ -6,17 +6,26 @@ from PySide6.QtWidgets import QHeaderView, QMainWindow, QMenu, QMessageBox
 from redis import Redis
 
 from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
-from common.raw_item import RAW_ROLE, cell_value, raw_item, text_to_bytes
+from common.raw_item import RAW_ROLE, cell_value, raw_item
 from core.codec import to_display
 from core.database_handler import delete_connection, get_connection, get_connections
-from core.redis_data_handler.redis_data_handler import NameTakenError
-from core.redis_data_handler.redis_data_handler_factory import RedisDataHandlerFactory
-from core.redis_handler import RedisSession, get_dbs, get_keys, open_redis_session
+from core.redis_data_handler.redis_data_handler import (
+    DEFAULT_PAGE_SIZE,
+    ContentKind,
+    NameTakenError,
+    StringValue,
+    typed_bytes,
+)
+from core.redis_data_handler.redis_data_handler_factory import UnsupportedTypeError, get_handler
+from core.redis_handler import RedisSession, apply_ttl, get_dbs, get_keys, open_redis_session
 from dialog.add_key_dialog import AddKeyDialog
 from dialog.add_member_dialog import AddMemberDialog
 from dialog.add_or_edit_connection_dialog import AddOrEditConnectionDialog
 from dialog.contact_dialog import ContactDialog
 from ui.ui_main import Ui_MainWindow
+from window.content_view import append_page, clear_table
+
+STACK_INFO, STACK_STRING, STACK_TABLE = 0, 1, 2
 
 # Important:
 # You need to run the following command to generate the ui_form.py file
@@ -73,7 +82,7 @@ class MainWindow(QMainWindow):
         content_table_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         content_table_model.dataChanged.connect(self.table_content_edit)
         self.ui.contentTable.setModel(content_table_model)
-        self.current_cursor = 0
+        self.content_cursor: int | None = 0  # next page of the shown collection; None once exhausted
 
         self.ui.addMemberButton.clicked.connect(self.add_member_clicked)
         self.ui.contentTypeList.activated.connect(self.content_type_list_selected)
@@ -305,7 +314,7 @@ class MainWindow(QMainWindow):
         r = self._current_redis()
         if old_key is None or not r:
             return
-        new_key = text_to_bytes(index.data())
+        new_key = typed_bytes(index.data())
         model = self.ui.keyList.model()
         # key_editing_old is already cleared, so the setData calls below do not re-enter the rename.
         if not r.renamenx(old_key, new_key):  # RENAME would silently overwrite the existing key
@@ -331,29 +340,47 @@ class MainWindow(QMainWindow):
         self._search_input_key()
 
     def _update_content(self, r, key, key_type, from_start=True):
-        self.ui.maxLabel.hide()
-        self.ui.maxLineEdit.hide()
-        self.ui.minLabel.hide()
-        self.ui.minLineEdit.hide()
-        self.ui.scanSearchLineEdit.hide()
+        try:
+            handler = get_handler(key_type)
+        except UnsupportedTypeError as error:
+            QMessageBox.warning(self, "Error", str(error), QMessageBox.StandardButton.Ok)
+            return
+        self.ui.ttlShowEditInput.setText(str(r.ttl(key)))
+        self.ui.scanSearchLineEdit.setVisible(handler.supports_match)
+        for widget in (self.ui.minLabel, self.ui.minLineEdit, self.ui.maxLabel, self.ui.maxLineEdit):
+            widget.setVisible(handler.supports_range)
+        if handler.kind is ContentKind.STRING:
+            self._show_string(handler.load(r, key, self.ui.contentTypeList.currentText()))
+        else:
+            self._load_table_page(handler, r, key, from_start)
 
-        ttl = r.ttl(key)
-        print(f"key_click ttl: {ttl}")
-        self.ui.ttlShowEditInput.setText(str(ttl))
+    def _show_string(self, value: StringValue) -> None:
+        self.ui.stackedContents.setCurrentIndex(STACK_STRING)
+        self.ui.sizeLabel.setText(f"Size: {value.size}")
+        # setPlainText: setText would interpret values that look like HTML.
+        self.ui.contentStrEdit.setPlainText(value.text)
+        self.ui.contentStrEdit.setReadOnly(not value.editable)
 
-        count = 100
+    def _load_table_page(self, handler, r, key, from_start: bool) -> None:
+        self.ui.stackedContents.setCurrentIndex(STACK_TABLE)
         model = self.ui.contentTable.model()
-        scan_search_keyword = self.ui.scanSearchLineEdit.text()
-        scan_search_keyword = f"*{scan_search_keyword}*" if scan_search_keyword else "*"
         if from_start:
-            # remove all rows
-            model.removeRows(0, model.rowCount())
-            model.removeColumns(0, model.columnCount())
-            self.ui.loadMoreContentButton.setDisabled(False)
-            self.current_cursor = 0
-        # use redis data handler
-        redis_data_handler = RedisDataHandlerFactory.get_data_handler(r, self, key_type)
-        redis_data_handler.update_content(key, count=count, scan_search_keyword=scan_search_keyword)
+            clear_table(model)
+            self.content_cursor = 0
+        if self.content_cursor is None:
+            return
+        match_text = self.ui.scanSearchLineEdit.text()
+        page = handler.load_page(
+            r,
+            key,
+            self.content_cursor,
+            count=DEFAULT_PAGE_SIZE,
+            match=f"*{match_text}*" if match_text else "*",
+            value_range=(self.ui.minLineEdit.text(), self.ui.maxLineEdit.text()),
+        )
+        self.content_cursor = page.next_cursor
+        self.ui.loadMoreContentButton.setEnabled(page.next_cursor is not None)
+        append_page(model, page)
 
     def load_more_content_clicked(self):
         r = self._current_redis()
@@ -377,17 +404,9 @@ class MainWindow(QMainWindow):
         ttl = int(ttl_text)
         # set content only for strings shown losslessly (read-only views would overwrite the real bytes)
         if redis_key["type"] == "string" and not self.ui.contentStrEdit.isReadOnly():
-            key_value = self.ui.contentStrEdit.toPlainText()
-            print(f"key_value:{key_value}")
-            if ttl != -1:
-                r.set(redis_key["key"], key_value, ttl)
-            else:
-                r.set(redis_key["key"], key_value)
-        else:  # set other keys
-            if ttl != -1:
-                r.expire(redis_key["key"], ttl)
-            else:
-                r.persist(redis_key["key"])
+            get_handler("string").save(r, redis_key["key"], self.ui.contentStrEdit.toPlainText(), ttl)
+        else:
+            apply_ttl(r, redis_key["key"], ttl)
 
     def refresh_content_clicked(self):
         r = self._current_redis()
@@ -444,8 +463,10 @@ class MainWindow(QMainWindow):
         key = redis_key["key"]
         key_type = redis_key["type"]
         # use redis data handler
-        redis_data_handler = RedisDataHandlerFactory.get_data_handler(r, self, key_type)
-        redis_data_handler.delete_content(key, current_index.row())
+        model = self.ui.contentTable.model()
+        row = current_index.row()
+        values = tuple(cell_value(model, row, column) for column in range(model.columnCount()))
+        get_handler(key_type).delete_row(r, key, row, values)
         self._update_content(r, key, key_type)
 
     def stream_min_or_max_press(self):
@@ -468,12 +489,15 @@ class MainWindow(QMainWindow):
             return
         key = redis_key["key"]
         key_type = redis_key["type"]
-        redis_data_handler = RedisDataHandlerFactory.get_data_handler(r, self, key_type)
+        model = self.ui.contentTable.model()
         try:
-            redis_data_handler.edit_content(key, index, old_row)
+            stored = get_handler(key_type).edit_cell(r, key, index.row(), index.column(), str(index.data()), old_row)
         except NameTakenError as error:
             self._warn_name_taken(error.name)
-            self.ui.contentTable.model().setData(index, to_display(old_row[index.column()]))
+            model.setData(index, to_display(old_row[index.column()]))
+            return
+        if isinstance(stored, bytes):
+            model.setData(index, stored, RAW_ROLE)
 
     def _warn_name_taken(self, name: bytes) -> None:
         QMessageBox.warning(

@@ -30,8 +30,3 @@ def cell_value(model: QAbstractItemModel, row: int, column: int = 0):
     index = model.index(row, column)
     raw = index.data(RAW_ROLE)
     return raw if raw is not None else index.data()
-
-
-def text_to_bytes(text) -> bytes:
-    """Bytes for a value the user typed (edits are only allowed on UTF-8 cells)."""
-    return str(text).encode("utf-8")

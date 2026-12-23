@@ -348,3 +348,12 @@ def test_copy_cell_to_clipboard(connected, fake_redis, qapp):
     connected.table_content_copy()
 
     assert qapp.clipboard().text() == "copied"
+
+
+def test_unsupported_type_shows_warning(connected, fake_redis, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(mw.QMessageBox, "warning", lambda *a, **k: warnings.append(a[2]))
+
+    connected._update_content(fake_redis, b"doc", "ReJSON-RL")
+
+    assert warnings == ["Redis type 'ReJSON-RL' is not supported"]
