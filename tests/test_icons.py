@@ -78,3 +78,10 @@ def test_missing_app_icon_is_logged(qapp, tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(resource_util, "APP_ICON_PATH", tmp_path / "gone.png")
     assert resource_util.app_icon().isNull()
     assert "app icon not found" in caplog.text
+
+
+def test_macos_package_declares_qts_minimum_macos():
+    """Info.plist's LSMinimumSystemVersion: older macOS then refuses up front instead of crashing."""
+    text = (ICONS.parent.parent / "script" / "nuitka.sh").read_text()
+    assert "MACOS_MIN_VERSION=14.4" in text  # Qt 6.12's floor
+    assert "--macos-app-macos-min-version=$MACOS_MIN_VERSION" in text

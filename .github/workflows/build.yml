@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # uv's portable Python, as in local builds. A runner's Homebrew Python is compiled for that runner's
+  # macOS (26), and Nuitka stamps that minimum onto the app and the Python it bundles.
+  UV_PYTHON_PREFERENCE: only-managed
+
 jobs:
   package:
     strategy:
@@ -44,12 +49,23 @@ jobs:
         run: |
           uv run bash ${{ matrix.script }}
           mkdir -p dist-out
-      - name: Check architecture (macOS)
+      - name: Check architecture and minimum macOS (macOS)
         if: runner.os == 'macOS'
         run: |
-          archs=$(lipo -archs build/Reedis.app/Contents/MacOS/Reedis)
+          app=build/Reedis.app
+          archs=$(lipo -archs $app/Contents/MacOS/Reedis)
           echo "built for: $archs"
           [ "$archs" = "${{ matrix.arch }}" ] || { echo "expected ${{ matrix.arch }}"; exit 1; }
+          plist_min=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" $app/Contents/Info.plist)
+          echo "Info.plist minimum: $plist_min"
+          # Our own binaries must not ask for more than Info.plist promises (PySide6's modules do; they still load).
+          for f in $app/Contents/MacOS/Reedis $app/Contents/MacOS/Python $app/Contents/MacOS/libpython*.dylib; do
+            [ -e "$f" ] || continue  # the bundled Python is one or the other
+            minos=$(otool -l "$f" | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print $2; exit}')
+            echo "$f minos $minos"
+            [ "$(printf '%s\n' "$minos" "$plist_min" | sort -V | tail -1)" = "$plist_min" ] \
+              || { echo "$f needs macOS $minos, above $plist_min"; exit 1; }
+          done
       # upload-artifact drops exec bits and symlinks, so archive first.
       - name: Package (macOS)
         if: runner.os == 'macOS'
