@@ -33,7 +33,7 @@ mainly with `QT Pyside6` + `SQLAlchemy` + `redis-py`
 
 Dependencies are managed with [uv](https://docs.astral.sh/uv/) (Python 3.14).
 
-Supported systems (PySide6 6.12): macOS 14+ (Apple silicon & Intel), Linux with glibc 2.34+
+Supported systems (PySide6 6.12): macOS 14.4+ (Apple silicon & Intel), Linux with glibc 2.34+
 (e.g. Ubuntu 22.04+), Windows 10+ (x64 / ARM64).
 
 ```bash
@@ -64,7 +64,8 @@ a master + replica + sentinel, a 3-node cluster, a Redis behind an in-process SS
 password and key logins), so they need `redis-server` built with TLS and `redis-cli` on PATH, nothing else.
 
 CI runs lint and tests on Linux / macOS / Windows, plus the integration tests on Linux, for every push and PR;
-pushing a `v*` tag builds packages for all three platforms.
+pushing a `v*` tag builds packages (macOS Apple silicon and Intel, Linux, Windows) and publishes them as a
+GitHub Release.
 
 ## TODO List
 
