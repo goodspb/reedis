@@ -1,3 +1,4 @@
+import paramiko
 import pytest
 import redis
 
@@ -63,8 +64,11 @@ class _Client:
 class _FakeTunnel:
     instances: list[_FakeTunnel] = []
     start_error: Exception | None = None
+    init_error: Exception | None = None
 
     def __init__(self, ssh_address, **kwargs):
+        if self.init_error:
+            raise self.init_error
         self.ssh_address = ssh_address
         self.kwargs = kwargs
         self.local_bind_host = "127.0.0.1"
@@ -85,11 +89,43 @@ class _FakeTunnel:
 
 
 @pytest.fixture
-def tunnel_cls(monkeypatch):
+def tunnel_cls(monkeypatch, ssh_probe):
     _FakeTunnel.instances.clear()
     _FakeTunnel.start_error = None
+    _FakeTunnel.init_error = None
     monkeypatch.setattr(redis_handler.sshtunnel, "SSHTunnelForwarder", _FakeTunnel)
     return _FakeTunnel
+
+
+class _ProbeSocket:
+    def __init__(self):
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def ssh_probe(monkeypatch):
+    """Patch the reachability check before the tunnel; set ssh_probe.error to make the SSH host unreachable."""
+
+    class Probe:
+        error: Exception | None = None
+        calls: list = []
+        sockets: list = []
+
+        def __call__(self, address, timeout):
+            self.calls.append((address, timeout))
+            if self.error:
+                raise self.error
+            sock = _ProbeSocket()
+            self.sockets.append(sock)
+            return sock
+
+    probe = Probe()
+    probe.calls, probe.sockets = [], []
+    monkeypatch.setattr(redis_handler.socket, "create_connection", probe)
+    return probe
 
 
 @pytest.fixture
@@ -238,6 +274,76 @@ def test_ssh_tunnel_start_failure_raises_connect_error(tunnel_cls, clients):
     with pytest.raises(redis_handler.ConnectError):
         redis_handler.open_redis_session(_ssh_connection())
     assert clients.created == []
+
+
+@pytest.fixture(scope="module")
+def key_file(tmp_path_factory):
+    """An RSA private key protected by the passphrase "right"."""
+    path = tmp_path_factory.mktemp("ssh") / "id_rsa"
+    paramiko.RSAKey.generate(2048).write_private_key_file(str(path), password="right")
+    return path
+
+
+def test_ssh_private_key_is_loaded_with_its_passphrase(tunnel_cls, clients, key_file):
+    redis_handler.open_redis_session(_ssh_connection(ssh_private_key=str(key_file), ssh_passphrase="right"))
+
+    assert isinstance(tunnel_cls.instances[0].kwargs["ssh_pkey"], paramiko.PKey)
+
+
+@pytest.mark.parametrize("passphrase", ["wrong", ""], ids=["wrong", "missing"])
+def test_unreadable_ssh_private_key_says_so(tunnel_cls, clients, key_file, passphrase):
+    """Regression: a wrong passphrase used to surface as sshtunnel's ValueError, or as an auth failure."""
+    conn = _ssh_connection(ssh_private_key=str(key_file), ssh_passphrase=passphrase)
+
+    with pytest.raises(redis_handler.ConnectError, match="private key"):
+        redis_handler.open_redis_session(conn)
+    assert tunnel_cls.instances == []
+
+
+def test_missing_ssh_private_key_file_says_so(tunnel_cls, clients, tmp_path):
+    conn = _ssh_connection(ssh_private_key=str(tmp_path / "nope"))
+
+    with pytest.raises(redis_handler.ConnectError, match="private key"):
+        redis_handler.open_redis_session(conn)
+
+
+def test_ssh_tunnel_refusing_its_settings_raises_connect_error(tunnel_cls, clients):
+    tunnel_cls.init_error = ValueError("No password or public key available!")
+
+    with pytest.raises(redis_handler.ConnectError, match="No password"):
+        redis_handler.open_redis_session(_ssh_connection(ssh_password=""))
+
+
+def test_ssh_host_is_probed_with_the_configured_timeout(tunnel_cls, clients, ssh_probe):
+    redis_handler.open_redis_session(_ssh_connection(ssh_timeout=7))
+
+    assert ssh_probe.calls == [(("bastion", 22), 7)]
+    assert ssh_probe.sockets[0].closed
+    assert tunnel_cls.instances[0].started
+
+
+@pytest.mark.parametrize("timeout", [None, 0, -3])
+def test_missing_ssh_timeout_falls_back_to_the_default(tunnel_cls, clients, ssh_probe, timeout):
+    redis_handler.open_redis_session(_ssh_connection(ssh_timeout=timeout))
+
+    assert ssh_probe.calls[0][1] == redis_handler.DEFAULT_SSH_TIMEOUT_SECONDS
+
+
+def test_silent_ssh_host_times_out_with_a_clear_reason(tunnel_cls, clients, ssh_probe):
+    """Regression: a firewalled SSH host used to block for the OS connect timeout (minutes)."""
+    ssh_probe.error = TimeoutError("timed out")
+
+    with pytest.raises(redis_handler.ConnectError, match=r"SSH host bastion:22 did not answer within 7 s"):
+        redis_handler.open_redis_session(_ssh_connection(ssh_timeout=7))
+    assert tunnel_cls.instances == []
+
+
+def test_refusing_ssh_host_names_the_ssh_host(tunnel_cls, clients, ssh_probe):
+    ssh_probe.error = ConnectionRefusedError(61, "Connection refused")
+
+    with pytest.raises(redis_handler.ConnectError, match=r"SSH host bastion:22.*Connection refused"):
+        redis_handler.open_redis_session(_ssh_connection())
+    assert tunnel_cls.instances == []
 
 
 def test_ssh_tunnel_stopped_when_redis_ping_fails(tunnel_cls, clients):

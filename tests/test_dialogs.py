@@ -151,6 +151,33 @@ def test_create_connection_adds_to_list(window, qtbot, no_message_boxes):
     assert no_message_boxes == ["information"]
 
 
+@pytest.mark.parametrize("timeout", ["", "abc", "0", "-5", "2.5"])
+def test_invalid_ssh_timeout_is_refused(window, qtbot, no_message_boxes, timeout):
+    """Regression: a non-number used to raise ValueError out of the save button."""
+    before = len(dbh.get_connections())
+    dialog = conn_dlg.AddOrEditConnectionDialog(parent=window)
+    qtbot.addWidget(dialog)
+    _fill_required(dialog)
+    dialog.ui.sshTimeoutEdit.setText(timeout)
+
+    dialog.save_connection_clicked()
+
+    assert no_message_boxes == ["warning"]
+    assert len(dbh.get_connections()) == before
+
+
+def test_ssh_timeout_is_saved(window, qtbot, no_message_boxes):
+    dialog = conn_dlg.AddOrEditConnectionDialog(parent=window)
+    qtbot.addWidget(dialog)
+    _fill_required(dialog, name="slow-bastion")
+    dialog.ui.sshTimeoutEdit.setText(" 7 ")
+
+    dialog.save_connection_clicked()
+
+    saved = next(c for c in dbh.get_connections() if c.name == "slow-bastion")
+    assert saved.ssh_timeout == 7
+
+
 def test_edit_connection_loads_and_saves(window, qtbot, no_message_boxes):
     existing = dbh.get_connections()[0]
     existing.ssh = True

@@ -1,8 +1,10 @@
 import logging
+import socket
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+import paramiko
 import redis
 import sshtunnel
 from redis.cluster import RedisCluster
@@ -15,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 # Failures that mean "could not connect" (reported to the user) rather than a bug.
 CONNECT_ERRORS = (redis.RedisError, RedisClusterException, OSError)
+SSH_ERRORS = (sshtunnel.BaseSSHTunnelForwarderError, paramiko.SSHException)
 
 
 class ConnectError(Exception):
@@ -25,6 +28,8 @@ class ConnectError(Exception):
 CONNECT_TIMEOUT_SECONDS = 10
 COMMAND_TIMEOUT_SECONDS = 30
 DEFAULT_DB_COUNT = 16
+# Used when a saved connection has no usable SSH timeout (older rows, or 0).
+DEFAULT_SSH_TIMEOUT_SECONDS = 30
 # Only this machine may use the tunnel: on 0.0.0.0 (sshtunnel's default) anyone on the network could reach Redis.
 TUNNEL_LOCAL_BIND_ADDRESS = ("127.0.0.1", 0)
 
@@ -88,16 +93,55 @@ def _stop_tunnel(tunnel: sshtunnel.SSHTunnelForwarder) -> None:
         logger.warning("error while stopping ssh tunnel", exc_info=True)
 
 
+def _load_private_key(connection: Connection) -> paramiko.PKey | None:
+    """Read the configured key ourselves: sshtunnel only logs an unreadable key and moves on."""
+    path = connection.ssh_private_key
+    if not path:
+        return None
+    passphrase = connection.ssh_passphrase.encode() if connection.ssh_passphrase else None
+    try:
+        return paramiko.PKey.from_path(path, password=passphrase)
+    # TypeError: the key is encrypted but no passphrase was given (raised by cryptography).
+    except (OSError, ValueError, TypeError, paramiko.SSHException) as error:
+        raise paramiko.SSHException(f"Can not read SSH private key {path}: {error}") from error
+
+
+def _ssh_timeout(connection: Connection) -> int:
+    timeout = connection.ssh_timeout
+    return timeout if timeout and timeout > 0 else DEFAULT_SSH_TIMEOUT_SECONDS
+
+
+def _probe_ssh_host(connection: Connection) -> None:
+    """Fail within the connection's SSH timeout if the SSH host does not answer.
+
+    sshtunnel has no connect timeout: paramiko would wait for the OS one (minutes) on a firewalled host.
+    Login and handshake are bounded by paramiko's own banner and auth timeouts.
+    """
+    address = (connection.ssh_host, int(connection.ssh_port))
+    timeout = _ssh_timeout(connection)
+    where = f"SSH host {address[0]}:{address[1]}"
+    try:
+        socket.create_connection(address, timeout=timeout).close()
+    except TimeoutError as error:
+        raise sshtunnel.BaseSSHTunnelForwarderError(f"{where} did not answer within {timeout} s") from error
+    except OSError as error:
+        raise sshtunnel.BaseSSHTunnelForwarderError(f"Can not reach {where}: {error}") from error
+
+
 def _start_tunnel(connection: Connection) -> sshtunnel.SSHTunnelForwarder:
-    tunnel = sshtunnel.SSHTunnelForwarder(
-        (connection.ssh_host, int(connection.ssh_port)),
-        ssh_username=connection.ssh_username,
-        ssh_password=connection.ssh_password,
-        ssh_pkey=connection.ssh_private_key or None,
-        ssh_private_key_password=connection.ssh_passphrase or None,
-        remote_bind_address=(connection.host, int(connection.port)),
-        local_bind_address=TUNNEL_LOCAL_BIND_ADDRESS,
-    )
+    ssh_pkey = _load_private_key(connection)
+    _probe_ssh_host(connection)
+    try:
+        tunnel = sshtunnel.SSHTunnelForwarder(
+            (connection.ssh_host, int(connection.ssh_port)),
+            ssh_username=connection.ssh_username,
+            ssh_password=connection.ssh_password,
+            ssh_pkey=ssh_pkey,
+            remote_bind_address=(connection.host, int(connection.port)),
+            local_bind_address=TUNNEL_LOCAL_BIND_ADDRESS,
+        )
+    except ValueError as error:  # sshtunnel's way of saying "no password and no usable key"
+        raise sshtunnel.BaseSSHTunnelForwarderError(str(error)) from error
     # Non-daemon threads would keep the process alive if the tunnel is ever left running.
     tunnel.daemon_forward_servers = True
     tunnel.daemon_transport = True
@@ -155,7 +199,7 @@ def open_redis_session(connection: Connection) -> RedisSession:
             _close_client(client)
         if tunnel is not None:
             _stop_tunnel(tunnel)
-        if isinstance(error, (sshtunnel.BaseSSHTunnelForwarderError, *CONNECT_ERRORS)):
+        if isinstance(error, (*SSH_ERRORS, *CONNECT_ERRORS)):
             logger.warning("cannot connect to redis %s:%s: %s", host, port, error)
             raise ConnectError(f"Can not connect to {connection.host}:{connection.port}: {error}") from error
         raise

@@ -4,6 +4,7 @@ Accepts one user by password and/or public key and opens direct-tcpip channels t
 client asks for (sshtunnel's local port forwarding). Pure Python, so it runs anywhere the tests do.
 """
 
+import contextlib
 import select
 import socket
 import threading
@@ -68,11 +69,12 @@ def _pump(channel: paramiko.Channel, target: socket.socket) -> None:
                     if not data:
                         return
                     sink.sendall(data)
-    except OSError:
+    except OSError, EOFError:
         return
     finally:
-        channel.close()
         target.close()
+        with contextlib.suppress(EOFError, OSError):  # the client may already have dropped the transport
+            channel.close()
 
 
 def _serve_client(client: socket.socket, host_key, server: SshServer, allowed_key, stop: threading.Event) -> None:

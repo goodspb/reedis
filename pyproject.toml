@@ -9,6 +9,8 @@ requires-python = ">=3.14,<3.15"
 dependencies = [
     # Only QtCore/QtGui/QtWidgets are used; the PySide6 meta-package would add WebEngine, PDF, etc.
     "PySide6-Essentials==6.12.1",
+    # Imported directly to read SSH private keys (sshtunnel also depends on it).
+    "paramiko==5.1.0",
     "redis==8.2.1",
     "SQLAlchemy==2.1.10",
     "sshtunnel==0.5.1",

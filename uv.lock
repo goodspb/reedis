@@ -398,6 +398,7 @@ name = "reedis"
 version = "0.3.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "paramiko" },
     { name = "pyside6-essentials" },
     { name = "redis" },
     { name = "sqlalchemy" },
@@ -418,6 +419,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "paramiko", specifier = "==5.1.0" },
     { name = "pyside6-essentials", specifier = "==6.12.1" },
     { name = "redis", specifier = "==8.2.1" },
     { name = "sqlalchemy", specifier = "==2.1.10" },

@@ -48,20 +48,18 @@ def test_closing_the_session_closes_the_tunnel(ssh):
     assert not _accepts(local_port)
 
 
-@pytest.mark.parametrize(
-    "login",
-    [
-        {"ssh_password": "wrong"},
-        {"ssh_private_key": "KEY", "ssh_passphrase": "wrong"},
-    ],
-    ids=["wrong-password", "wrong-key-passphrase"],
-)
-def test_bad_ssh_login_is_reported(ssh, login):
+def test_wrong_ssh_password_is_reported(ssh):
     gateway, target = ssh
-    if login.get("ssh_private_key") == "KEY":
-        login = login | {"ssh_private_key": str(gateway.key_file)}
     with pytest.raises(ConnectError, match=f"127.0.0.1:{target.port}"):
-        open_redis_session(ssh_connection(gateway, target, **login))
+        open_redis_session(ssh_connection(gateway, target, ssh_password="wrong"))
+
+
+def test_wrong_key_passphrase_is_reported(ssh):
+    """Regression: without ssh-agent keys to fall back on, this used to escape as sshtunnel's ValueError."""
+    gateway, target = ssh
+    conn = ssh_connection(gateway, target, ssh_private_key=str(gateway.key_file), ssh_passphrase="wrong")
+    with pytest.raises(ConnectError, match="private key.*Incorrect password"):
+        open_redis_session(conn)
 
 
 def test_unreachable_ssh_host_is_reported(ssh):

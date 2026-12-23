@@ -90,7 +90,18 @@ class AddOrEditConnectionDialog(QDialog):
         self._show_or_hide_layout(self.ui.sentinelWidget, v != 2)
         self._show_line()
 
+    def _ssh_timeout(self) -> int | None:
+        """The SSH timeout in whole seconds, or None (after warning the user) if it is not one."""
+        text = self.ui.sshTimeoutEdit.text().strip()
+        if text.isdigit() and int(text) > 0:
+            return int(text)
+        QMessageBox.warning(self, "Error", "SSH timeout must be a whole number of seconds (1 or more).")
+        return None
+
     def save_connection_clicked(self):
+        ssh_timeout = self._ssh_timeout()
+        if ssh_timeout is None:
+            return
         current_connection = self.current_connection
         is_create = not current_connection
         if not current_connection:
@@ -112,7 +123,7 @@ class AddOrEditConnectionDialog(QDialog):
         current_connection.ssh_password = self.ui.sshPasswordEdit.text()
         current_connection.ssh_private_key = self.ui.sshPrivateKeyLineEdit.text()
         current_connection.ssh_passphrase = self.ui.sshPassphraseEdit.text()
-        current_connection.ssh_timeout = int(self.ui.sshTimeoutEdit.text())
+        current_connection.ssh_timeout = ssh_timeout
 
         current_connection.ssl_public_key = self.ui.sslPublicKeylLineEdit.text()
         current_connection.ssl_private_key = self.ui.sslPrivateKeylineEdit.text()
