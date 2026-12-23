@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QMainWindow, QMenu
 
 from common.raw_item import RAW_ROLE, raw_item
 from core.codec import to_display
-from core.key_writer import create_key
+from core.key_writer import create_key, rename_key
 from core.redis_data_handler.redis_data_handler import DEFAULT_PAGE_SIZE, typed_bytes
 from core.redis_handler import KeyCursor, get_keys
 from dialog.add_key_dialog import AddKeyDialog
@@ -112,7 +112,7 @@ class KeyPanel(QObject):
         feedback.run_write(
             self._window,
             self._ws.tasks,
-            partial(r.renamenx, old_key, new_key),  # RENAME would silently overwrite an existing key
+            partial(rename_key, r, old_key, new_key),
             on_success=partial(self._on_renamed, row, old_key, new_key),
             on_error=partial(self._on_rename_failed, row, old_key),
         )

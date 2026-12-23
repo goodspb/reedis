@@ -1,6 +1,7 @@
 import pytest
+from redis.exceptions import RedisClusterException, ResponseError
 
-from core.key_writer import NewMember, add_member, create_key, parse_stream_fields
+from core.key_writer import CrossSlotError, NewMember, add_member, create_key, parse_stream_fields, rename_key
 
 
 @pytest.mark.parametrize("key_type", ["string", "list", "hash", "set", "zset", "stream"])
@@ -61,3 +62,59 @@ def test_parse_stream_fields(text, expected):
 def test_parse_stream_fields_rejects_non_objects(text):
     with pytest.raises(ValueError):
         parse_stream_fields(text)
+
+
+# --- rename_key -------------------------------------------------------------------------------
+
+
+class _Refusing:
+    """A client whose RENAMENX fails the way Redis Cluster (or something else) does."""
+
+    def __init__(self, error):
+        self.error = error
+
+    def renamenx(self, old, new):
+        raise self.error
+
+
+def test_rename_key_renames(fake_redis):
+    fake_redis.set("a", "1")
+
+    assert rename_key(fake_redis, b"a", b"b") is True
+    assert fake_redis.get("b") == b"1"
+
+
+def test_rename_key_refuses_existing_name(fake_redis):
+    fake_redis.set("a", "1")
+    fake_redis.set("b", "2")
+
+    assert rename_key(fake_redis, b"a", b"b") is False
+    assert fake_redis.get("b") == b"2"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RedisClusterException("RENAMENX - all keys must map to the same key slot"),  # redis-py refuses first
+        ResponseError("CROSSSLOT Keys in request don't hash to the same slot"),  # or the server does
+    ],
+    ids=["client-side", "server-side"],
+)
+def test_rename_key_across_cluster_slots_explains_hash_tags(error):
+    with pytest.raises(CrossSlotError) as raised:
+        rename_key(_Refusing(error), b"user:1", b"user:2")
+
+    message = str(raised.value)
+    assert "'user:1'" in message and "'user:2'" in message
+    assert "hash tag" in message and "{" in message
+    assert "CROSSSLOT" not in message and "RENAMENX" not in message
+
+
+@pytest.mark.parametrize(
+    "error",
+    [RedisClusterException("cluster is down"), ResponseError("WRONGTYPE")],
+    ids=["other-cluster-error", "other-response-error"],
+)
+def test_rename_key_lets_other_errors_through(error):
+    with pytest.raises(type(error)):
+        rename_key(_Refusing(error), b"a", b"b")

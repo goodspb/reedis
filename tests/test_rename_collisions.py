@@ -39,6 +39,26 @@ def test_key_rename_onto_existing_key_refuses(connected, fake_redis, warnings):
     assert sorted(key_list(connected)) == ["a", "b"]  # display restored
 
 
+def test_key_rename_across_cluster_slots_explains_instead_of_crossslot(connected, fake_redis, warnings, monkeypatch):
+    from redis.exceptions import RedisClusterException
+
+    fake_redis.set("a", "A")
+    connected.keys.search()
+
+    def refuse(*_args):
+        raise RedisClusterException("RENAMENX - all keys must map to the same key slot")
+
+    monkeypatch.setattr(fake_redis, "renamenx", refuse)
+    model = connected.ui.keyList.model()
+    index = model.index(key_list(connected).index("a"), 0)
+
+    connected.keys.begin_rename(index)
+    model.setData(index, "b")
+
+    assert warnings and "hash tag" in warnings[0] and "RENAMENX" not in warnings[0]
+    assert key_list(connected) == ["a"]  # display restored
+
+
 def test_key_rename_still_works_after_refusal(connected, fake_redis, warnings):
     fake_redis.set("a", "A")
     fake_redis.set("b", "B")

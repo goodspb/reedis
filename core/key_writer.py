@@ -4,6 +4,9 @@ import json
 from dataclasses import dataclass
 
 from redis import Redis
+from redis.exceptions import RedisClusterException, ResponseError
+
+from core.codec import to_display
 
 # What a new key starts with, per type (Redis has no empty collections).
 _NEW_KEY_WRITERS = {
@@ -14,6 +17,34 @@ _NEW_KEY_WRITERS = {
     "zset": lambda r, name: r.zadd(name, {"New ZSet": 1.0}),
     "stream": lambda r, name: r.xadd(name, {"New Stream": "New Value"}),
 }
+
+
+class CrossSlotError(Exception):
+    """Redis Cluster refused a rename because the two names hash to different slots; nothing was changed."""
+
+    def __init__(self, old: bytes, new: bytes):
+        super().__init__(
+            f"'{to_display(old)}' and '{to_display(new)}' are in different Redis Cluster slots, "
+            "and a cluster can only rename a key within its own slot; nothing was changed.\n\n"
+            "To keep keys in one slot, give them the same hash tag in braces, "
+            "e.g. user:{42}:name and user:{42}:email."
+        )
+
+
+def _is_cross_slot(error: Exception) -> bool:
+    message = str(error)
+    # redis-py refuses before sending ("... all keys must map to the same key slot"); a server says CROSSSLOT.
+    return "same key slot" in message or message.startswith("CROSSSLOT")
+
+
+def rename_key(r: Redis, old: bytes, new: bytes) -> bool:
+    """RENAMENX (RENAME would silently overwrite): False if ``new`` exists. CrossSlotError on a cluster."""
+    try:
+        return bool(r.renamenx(old, new))
+    except (RedisClusterException, ResponseError) as error:
+        if _is_cross_slot(error):
+            raise CrossSlotError(old, new) from error
+        raise
 
 
 @dataclass(frozen=True)

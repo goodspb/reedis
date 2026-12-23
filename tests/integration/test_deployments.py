@@ -3,9 +3,11 @@
 import uuid
 
 import pytest
+from redis.crc import key_slot
 
 from core.codec import to_display
 from core.content_loader import load_content
+from core.key_writer import CrossSlotError, rename_key
 from core.redis_data_handler.redis_data_handler import Page, StringValue
 from core.redis_data_handler.redis_data_handler_factory import get_handler
 from core.redis_handler import ConnectError, connect_and_describe, get_keys, open_redis_session
@@ -125,6 +127,20 @@ def test_rename_key(session, prefix):
     r.set(old, 1)
     assert r.renamenx(old, new)
     assert r.get(new) == b"1"
+
+
+def test_rename_across_cluster_slots_explains_hash_tags(session, prefix):
+    kind, opened = session
+    r = opened.client
+    old, new = f"{prefix}slot-a".encode(), f"{prefix}slot-b".encode()  # no hash tag: different slots
+    assert key_slot(old) != key_slot(new)
+    r.set(old, 1)
+    if kind != "cluster":
+        assert rename_key(r, old, new)
+        return
+    with pytest.raises(CrossSlotError, match="hash tag"):
+        rename_key(r, old, new)
+    assert r.get(old) == b"1"
 
 
 def test_other_dbs_are_separate(session, prefix):
