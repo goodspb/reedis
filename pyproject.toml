@@ -11,6 +11,10 @@ dependencies = [
     "PySide6-Essentials==6.12.1",
     # Imported directly to read SSH private keys (sshtunnel also depends on it).
     "paramiko==5.1.0",
+    # cryptography (via paramiko) has no Intel macOS wheels since 49; a source build there would
+    # depend on the build machine's Homebrew OpenSSL. 48 still ships universal2 wheels.
+    "cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "cryptography>=51.0.1; sys_platform != 'darwin' or platform_machine != 'x86_64'",  # everyone else stays current
     "redis==8.2.1",
     "SQLAlchemy==2.1.10",
     "sshtunnel==0.5.1",

@@ -66,6 +66,18 @@ jobs:
             [ "$(printf '%s\n' "$minos" "$plist_min" | sort -V | tail -1)" = "$plist_min" ] \
               || { echo "$f needs macOS $minos, above $plist_min"; exit 1; }
           done
+      - name: Check that no Homebrew library is needed (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          # Users do not have the runner's Homebrew: every library must be inside the app or part of macOS.
+          found=0
+          while IFS= read -r f; do
+            if deps=$(otool -L "$f" 2> /dev/null | sed 1d | grep -E '^[[:space:]]*(/usr/local/|/opt/homebrew/)'); then
+              echo "$f needs:"; echo "$deps"; found=1
+            fi
+          done < <(find build/Reedis.app -type f \( -name '*.so' -o -name '*.dylib' -o -perm -u+x \))
+          [ "$found" = 0 ] || { echo "the app depends on Homebrew libraries"; exit 1; }
+          echo "no Homebrew libraries needed"
       # upload-artifact drops exec bits and symlinks, so archive first.
       - name: Package (macOS)
         if: runner.os == 'macOS'
