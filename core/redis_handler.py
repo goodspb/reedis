@@ -1,4 +1,6 @@
 import logging
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import redis
@@ -14,25 +16,53 @@ logger = logging.getLogger(__name__)
 # Failures that mean "could not connect" (reported to the user) rather than a bug.
 CONNECT_ERRORS = (redis.RedisError, RedisClusterException, OSError)
 
+# Without timeouts a dead network blocks a worker thread (and app exit) forever.
+CONNECT_TIMEOUT_SECONDS = 10
+COMMAND_TIMEOUT_SECONDS = 30
+DEFAULT_DB_COUNT = 16
+
+ClientFactory = Callable[[int], redis.Redis]
+
 
 @dataclass
 class RedisSession:
-    """An open Redis client plus the SSH tunnel it runs through, released together by close()."""
+    """An open Redis connection (db 0 client, per-db clients, SSH tunnel), released together by close().
+
+    Use ``client_for_db(n)`` rather than SELECT: SELECT only switches the one pooled connection that
+    runs it, so with several connections (and threads) later commands may hit another database.
+    """
 
     client: redis.Redis
     tunnel: sshtunnel.SSHTunnelForwarder | None = None
+    client_factory: ClientFactory | None = None  # builds a client bound to a given db
+    _db_clients: dict[int, redis.Redis] = field(default_factory=dict, init=False, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
 
     @property
     def closed(self) -> bool:
         return self._closed
 
+    def client_for_db(self, db: int) -> redis.Redis:
+        if db == 0:
+            return self.client
+        if self.client_factory is None:
+            raise ValueError(f"this connection only serves db 0, not db {db}")
+        with self._lock:
+            if db not in self._db_clients:
+                self._db_clients[db] = self.client_factory(db)
+            return self._db_clients[db]
+
     def close(self) -> None:
-        """Release the client's connections, then the tunnel. Safe to call more than once."""
-        if self._closed:
-            return
-        self._closed = True
-        _close_client(self.client)
+        """Release every client's connections, then the tunnel. Safe to call more than once."""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            clients = [self.client, *self._db_clients.values()]
+            self._db_clients.clear()
+        for client in clients:
+            _close_client(client)
         if self.tunnel is not None:
             _stop_tunnel(self.tunnel)
 
@@ -67,23 +97,34 @@ def _start_tunnel(connection: Connection) -> sshtunnel.SSHTunnelForwarder:
     return tunnel
 
 
-def _create_client(connection: Connection, host: str, port: int):
+def _create_client(connection: Connection, host: str, port: int) -> tuple[redis.Redis, ClientFactory | None]:
+    """The db 0 client and a factory for clients bound to other dbs (None: cluster has only db 0)."""
+    timeouts = {"socket_connect_timeout": CONNECT_TIMEOUT_SECONDS, "socket_timeout": COMMAND_TIMEOUT_SECONDS}
     if connection.sentinel:
-        sentinel = Sentinel([(host, port)])
-        return sentinel.master_for(
-            connection.sentinel_master_group_name, password=connection.sentinel_redis_node_password
-        )
-    client_cls = RedisCluster if connection.cluster else redis.Redis
-    return client_cls(
-        host=host,
-        port=port,
-        db=0,
-        password=connection.password or None,
-        ssl=connection.ssl,
-        ssl_keyfile=connection.ssl_private_key or None,
-        ssl_certfile=connection.ssl_public_key or None,
-        ssl_ca_path=connection.ssl_authority or None,
-    )
+        sentinel = Sentinel([(host, port)], sentinel_kwargs=timeouts)
+
+        def master(db: int) -> redis.Redis:
+            return sentinel.master_for(
+                connection.sentinel_master_group_name,
+                password=connection.sentinel_redis_node_password,
+                db=db,
+                **timeouts,
+            )
+
+        return master(0), master
+    options = {
+        "host": host,
+        "port": port,
+        "password": connection.password or None,
+        "ssl": connection.ssl,
+        "ssl_keyfile": connection.ssl_private_key or None,
+        "ssl_certfile": connection.ssl_public_key or None,
+        "ssl_ca_path": connection.ssl_authority or None,
+        **timeouts,
+    }
+    if connection.cluster:
+        return RedisCluster(db=0, **options), None
+    return redis.Redis(db=0, **options), lambda db: redis.Redis(db=db, **options)
 
 
 def open_redis_session(connection: Connection) -> RedisSession | None:
@@ -98,9 +139,9 @@ def open_redis_session(connection: Connection) -> RedisSession | None:
         if connection.ssh:
             tunnel = _start_tunnel(connection)
             host, port = tunnel.local_bind_host, tunnel.local_bind_port
-        client = _create_client(connection, host, port)
+        client, factory = _create_client(connection, host, port)
         client.ping()
-        return RedisSession(client=client, tunnel=tunnel)
+        return RedisSession(client=client, tunnel=tunnel, client_factory=factory)
     except BaseException as error:
         if client is not None:
             _close_client(client)
@@ -112,6 +153,25 @@ def open_redis_session(connection: Connection) -> RedisSession | None:
         raise
 
 
+@dataclass(frozen=True)
+class ConnectedServer:
+    session: RedisSession
+    info: dict
+    db_count: int
+
+
+def connect_and_describe(connection: Connection) -> ConnectedServer | None:
+    """Open a session and fetch what the connection panel shows. None if Redis is unreachable."""
+    session = open_redis_session(connection)
+    if session is None:
+        return None
+    try:
+        return ConnectedServer(session, session.client.info(), get_dbs(session.client))
+    except BaseException:
+        session.close()
+        raise
+
+
 def apply_ttl(r, key: bytes, ttl: int) -> None:
     """Expire ``key`` after ``ttl`` seconds; -1 removes any expiry."""
     if ttl == -1:
@@ -120,9 +180,16 @@ def apply_ttl(r, key: bytes, ttl: int) -> None:
         r.expire(key, ttl)
 
 
-def get_dbs(r):
-    db_count = r.config_get("databases")["databases"]
-    return int(db_count)
+def get_dbs(r) -> int:
+    """Number of logical databases. Falls back to INFO when CONFIG is disabled (common on managed Redis)."""
+    if isinstance(r, RedisCluster):
+        return 1  # cluster mode only has db 0
+    try:
+        return int(r.config_get("databases")["databases"])
+    except redis.ResponseError, KeyError, ValueError:
+        logger.info("CONFIG GET databases unavailable; estimating database count from INFO")
+    used = [int(name[2:]) for name in r.info("keyspace") if name.startswith("db") and name[2:].isdigit()]
+    return max([DEFAULT_DB_COUNT, *(n + 1 for n in used)])
 
 
 def get_keys(r, cursor=0, match_text="*", count=100) -> tuple[int, list[bytes]]:

@@ -1,4 +1,6 @@
 import json
+import logging
+from functools import partial
 
 from PySide6.QtCore import QModelIndex, QPoint, Qt
 from PySide6.QtGui import QAction, QCursor, QStandardItemModel
@@ -8,24 +10,36 @@ from redis import Redis
 from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
 from common.raw_item import RAW_ROLE, cell_value, raw_item
 from core.codec import to_display
+from core.content_loader import KeyNotFoundError, LoadedContent, load_content
 from core.database_handler import delete_connection, get_connection, get_connections
 from core.redis_data_handler.redis_data_handler import (
     DEFAULT_PAGE_SIZE,
-    ContentKind,
     NameTakenError,
+    Page,
     StringValue,
     typed_bytes,
 )
 from core.redis_data_handler.redis_data_handler_factory import UnsupportedTypeError, get_handler
-from core.redis_handler import RedisSession, apply_ttl, get_dbs, get_keys, open_redis_session
+from core.redis_handler import (
+    ConnectedServer,
+    RedisSession,
+    apply_ttl,
+    connect_and_describe,
+    get_keys,
+)
 from dialog.add_key_dialog import AddKeyDialog
 from dialog.add_member_dialog import AddMemberDialog
 from dialog.add_or_edit_connection_dialog import AddOrEditConnectionDialog
 from dialog.contact_dialog import ContactDialog
 from ui.ui_main import Ui_MainWindow
 from window.content_view import append_page, clear_table
+from window.task_runner import TaskRunner
+
+logger = logging.getLogger(__name__)
 
 STACK_INFO, STACK_STRING, STACK_TABLE = 0, 1, 2
+# TaskRunner channels: a newer request on a channel makes older results stale.
+CHANNEL_CONNECT, CHANNEL_KEYS, CHANNEL_CONTENT = "connect", "keys", "content"
 
 # Important:
 # You need to run the following command to generate the ui_form.py file
@@ -34,9 +48,11 @@ STACK_INFO, STACK_STRING, STACK_TABLE = 0, 1, 2
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, parent=None, app=None):
+    def __init__(self, parent=None, app=None, tasks: TaskRunner | None = None):
         super().__init__(parent)
         self.app = app
+        # Redis calls run here, off the UI thread.
+        self.tasks = tasks if tasks is not None else TaskRunner(self)
 
         self.ui = Ui_MainWindow()
         self.ui.setupUi(self)
@@ -98,8 +114,11 @@ class MainWindow(QMainWindow):
         self.key_editing_old = None
         self.table_content_editing_old = None
         self.connected_redis = None
+        self.current_db = 0
         # connection id -> open session; every session here must be closed exactly once.
         self.sessions: dict[int, RedisSession] = {}
+        # connection id -> INFO / db count fetched at connect time (filtered locally by the info search).
+        self.servers: dict[int, ConnectedServer] = {}
         if app is not None:
             # Cmd+Q / app.quit() can end the event loop without a closeEvent.
             app.aboutToQuit.connect(self.close_all_sessions)
@@ -118,22 +137,41 @@ class MainWindow(QMainWindow):
             self.ui.connectionList.addItem(key, connection.id)
 
     def _current_redis(self) -> Redis | None:
+        """Client bound to the selected db (never SELECT: it only switches one pooled connection)."""
         session = self.sessions.get(self.connected_redis)
-        return session.client if session else None
+        return session.client_for_db(self.current_db) if session else None
 
     def _close_session(self, connection_id) -> None:
+        self.servers.pop(connection_id, None)
         session = self.sessions.pop(connection_id, None)
         if session is not None:
             session.close()
 
     def close_all_sessions(self) -> None:
+        self.tasks.cancel_all()  # late results must not touch closed sessions or a closed window
         for connection_id in list(self.sessions):
             self._close_session(connection_id)
         self.connected_redis = None
 
     def closeEvent(self, event):
         self.close_all_sessions()
+        self.tasks.shutdown(wait_ms=0)
         super().closeEvent(event)
+
+    def _set_status(self, message: str = "") -> None:
+        if message:
+            self.statusBar().showMessage(message)
+        else:
+            self.statusBar().clearMessage()
+
+    def _on_task_error(self, error: BaseException) -> None:
+        self._set_status()
+        if isinstance(error, (KeyNotFoundError, UnsupportedTypeError)):
+            message = str(error)
+        else:
+            logger.error("redis operation failed", exc_info=error)
+            message = f"Redis error: {error}"
+        QMessageBox.warning(self, "Error", message, QMessageBox.StandardButton.Ok)
 
     def connection_changed(self, index):
         print(f"connection changed: {index}")
@@ -142,7 +180,7 @@ class MainWindow(QMainWindow):
             self._clear_connection_info()
             return
         self.connected_redis = clicked_index
-        self._load_connection_info(self._current_redis())
+        self._load_connection_info()
 
     def connect_button_clicked(self, s):
         print("connect_button_clicked", s)
@@ -162,38 +200,50 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Error", "Can not connect to redis.", QMessageBox.StandardButton.Ok)
             return
 
-        session = open_redis_session(current_connection)
-        if session is None:
+        self.ui.connectButton.setEnabled(False)  # no second connect while this one is in flight
+        self._set_status(f"Connecting to {current_text}…")
+        self.tasks.run(
+            partial(connect_and_describe, current_connection),
+            on_success=partial(self._on_connected, current_data, current_index, current_text),
+            on_error=self._on_connect_failed,
+            on_discard=_close_discarded_server,
+            channel=CHANNEL_CONNECT,
+        )
+
+    def _on_connected(self, connection_id, index: int, text: str, server: ConnectedServer | None) -> None:
+        self.ui.connectButton.setEnabled(True)
+        self._set_status()
+        if server is None:
             QMessageBox.warning(self, "Error", "Can not connect to redis.", QMessageBox.StandardButton.Ok)
             return
+        self.sessions[connection_id] = server.session
+        self.servers[connection_id] = server
+        self.ui.connectionList.setItemText(index, text + CONNECTED_LABEL)
+        if self.ui.connectionList.currentIndex() == index:  # user may have switched meanwhile
+            self.connected_redis = connection_id
+            self._load_connection_info()
 
-        # connect success
-        self.ui.connectionList.setItemText(current_index, current_text + CONNECTED_LABEL)
+    def _on_connect_failed(self, error: BaseException) -> None:
+        self.ui.connectButton.setEnabled(True)
+        self._on_task_error(error)
 
-        self.connected_redis = current_data
-        self.sessions[current_data] = session
-
-        self._load_connection_info(session.client)
-
-    def _load_connection_info(self, r):
+    def _load_connection_info(self):
+        server = self.servers[self.connected_redis]
         self.ui.connectButton.setText(DISCONNECT_BTN)
         self.ui.deleteButton.setDisabled(True)
         self.ui.editButton.setDisabled(True)
-        redis_info_list = self._show_info(r)
+        self._show_info(server.info)
 
         self.ui.dbList.clear()
-        db_count = get_dbs(r)
-        print(f"db count:{db_count}")
-        for db_idx in range(int(db_count)):
-            key = f"db{db_idx}"
-            db_key_count = 0
-            if key in redis_info_list:
-                db_key_count = redis_info_list[key]["keys"]
-            self.ui.dbList.addItem(f"{key} ({db_key_count})", db_idx)
-        # select default db
-        self.db_list_selected(0)
+        for db_idx in range(server.db_count):
+            name = f"db{db_idx}"
+            self.ui.dbList.addItem(f"{name} ({server.info.get(name, {}).get('keys', 0)})", db_idx)
+        self.current_db = 0
+        self._search_input_key()
 
     def _clear_connection_info(self):
+        self.tasks.cancel(CHANNEL_KEYS)
+        self.tasks.cancel(CHANNEL_CONTENT)
         self.ui.deleteButton.setDisabled(False)
         self.ui.editButton.setDisabled(False)
         self.ui.connectButton.setText(CONNECT_BTN)
@@ -206,18 +256,16 @@ class MainWindow(QMainWindow):
         self.ui.contentTable.model().removeRows(0, self.ui.contentTable.model().rowCount())
 
     def info_search_text_changed(self):
-        if not self.connected_redis:
-            return
-        r = self._current_redis()
-        self._show_info(r)
+        server = self.servers.get(self.connected_redis)
+        if server is not None:
+            self._show_info(server.info)
 
-    def _show_info(self, r: Redis):
-        self.ui.stackedContents.setCurrentIndex(0)
+    def _show_info(self, info_list: dict) -> None:
+        self.ui.stackedContents.setCurrentIndex(STACK_INFO)
         model = self.ui.infoTable.model()
         model.removeRows(0, model.rowCount())
         model.removeColumns(0, model.columnCount())
         model.setHorizontalHeaderLabels(["Key", "Value"])
-        info_list = r.info()
         index = model.rowCount()
         search = self.ui.infoSearchLineEdit.text()
         for k, v in info_list.items():
@@ -229,7 +277,6 @@ class MainWindow(QMainWindow):
                 v = json.dumps(v)
             model.setData(model.index(index, 1), v)
             index += 1
-        return info_list
 
     def add_or_edit_button_clicked(self):
         button = self.sender()
@@ -257,14 +304,10 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "Success", "delete connection successfully.", QMessageBox.StandardButton.Ok)
 
     def db_list_selected(self, index):
-        if not self.connected_redis:
+        server = self.servers.get(self.connected_redis)
+        if server is None or not 0 <= index < server.db_count:
             return
-        r = self._current_redis()
-        dbs = get_dbs(r)
-        print(f"db_list_selected index: {index}, dbs: {dbs}")
-        if index >= int(dbs):
-            return
-        r.select(index)
+        self.current_db = index
         self._search_input_key()
 
     def _search_input_key(self, from_start=True):
@@ -276,33 +319,36 @@ class MainWindow(QMainWindow):
             model.removeRows(0, model.rowCount())
             self.key_list_cursor = 0
             self.ui.loadMoreKeyButton.setDisabled(False)
-        r = self._current_redis()
-        search_input = self.ui.searchInput.text()
-        print(f"_search_input_key, key_list_cursor:{self.key_list_cursor} search_input: {search_input}")
         if self.key_list_cursor == -1:
             return
-        new_cursor, keys = get_keys(r, self.key_list_cursor, f"*{search_input}*" if search_input else "*", 100)
+        r = self._current_redis()
+        search_input = self.ui.searchInput.text()
+        match = f"*{search_input}*" if search_input else "*"
+        self._set_status("Loading keys…")
+        self.tasks.run(
+            partial(get_keys, r, self.key_list_cursor, match, DEFAULT_PAGE_SIZE),
+            on_success=self._on_keys_loaded,
+            on_error=self._on_task_error,
+            channel=CHANNEL_KEYS,
+        )
+
+    def _on_keys_loaded(self, result: tuple[int, list[bytes]]) -> None:
+        self._set_status()
+        new_cursor, keys = result
         if new_cursor == 0:
-            print("_search_input_key, end of the list")
             self.key_list_cursor = -1
             self.ui.loadMoreKeyButton.setDisabled(True)
         else:
             self.key_list_cursor = new_cursor
+        model = self.ui.keyList.model()
         for key in keys:
             model.appendRow(raw_item(key))
 
     def key_click(self, index):
         if not self.connected_redis:
             return
-        k = index.data(RAW_ROLE)
-        print(f"key_click key: {k!r}")
-        r = self._current_redis()
-        key_type = r.type(k)
-        print(f"key_click type: {key_type}")
-        key_type_str = key_type.decode("utf-8", errors="ignore")
-        self.ui.typeShowInput.setText(key_type_str)
-        self.shown_redis_key = {"key": k, "type": key_type_str}
-        self._update_content(r, k, key_type_str)
+        # The type is fetched with the content, in the background.
+        self._update_content(self._current_redis(), index.data(RAW_ROLE), None)
 
     def key_double_clicked(self, index: QModelIndex):
         print(f"key_double_clicked: {index}")
@@ -340,19 +386,42 @@ class MainWindow(QMainWindow):
         self._search_input_key()
 
     def _update_content(self, r, key, key_type, from_start=True):
-        try:
-            handler = get_handler(key_type)
-        except UnsupportedTypeError as error:
-            QMessageBox.warning(self, "Error", str(error), QMessageBox.StandardButton.Ok)
+        """Load ``key`` (its type too if ``key_type`` is None) in the background, then show it."""
+        if not from_start and self.content_cursor is None:
             return
-        self.ui.ttlShowEditInput.setText(str(r.ttl(key)))
+        match_text = self.ui.scanSearchLineEdit.text()
+        work = partial(
+            load_content,
+            r,
+            key,
+            view=self.ui.contentTypeList.currentText(),
+            key_type=key_type,
+            cursor=0 if from_start else self.content_cursor,
+            count=DEFAULT_PAGE_SIZE,
+            match=f"*{match_text}*" if match_text else "*",
+            value_range=(self.ui.minLineEdit.text(), self.ui.maxLineEdit.text()),
+        )
+        self._set_status("Loading…")
+        self.tasks.run(
+            work,
+            on_success=partial(self._on_content_loaded, from_start),
+            on_error=self._on_task_error,
+            channel=CHANNEL_CONTENT,
+        )
+
+    def _on_content_loaded(self, from_start: bool, loaded: LoadedContent) -> None:
+        self._set_status()
+        self.shown_redis_key = {"key": loaded.key, "type": loaded.key_type}
+        self.ui.typeShowInput.setText(loaded.key_type)
+        self.ui.ttlShowEditInput.setText(str(loaded.ttl))
+        handler = get_handler(loaded.key_type)
         self.ui.scanSearchLineEdit.setVisible(handler.supports_match)
         for widget in (self.ui.minLabel, self.ui.minLineEdit, self.ui.maxLabel, self.ui.maxLineEdit):
             widget.setVisible(handler.supports_range)
-        if handler.kind is ContentKind.STRING:
-            self._show_string(handler.load(r, key, self.ui.contentTypeList.currentText()))
+        if isinstance(loaded.value, StringValue):
+            self._show_string(loaded.value)
         else:
-            self._load_table_page(handler, r, key, from_start)
+            self._show_page(loaded.value, from_start)
 
     def _show_string(self, value: StringValue) -> None:
         self.ui.stackedContents.setCurrentIndex(STACK_STRING)
@@ -361,23 +430,11 @@ class MainWindow(QMainWindow):
         self.ui.contentStrEdit.setPlainText(value.text)
         self.ui.contentStrEdit.setReadOnly(not value.editable)
 
-    def _load_table_page(self, handler, r, key, from_start: bool) -> None:
+    def _show_page(self, page: Page, from_start: bool) -> None:
         self.ui.stackedContents.setCurrentIndex(STACK_TABLE)
         model = self.ui.contentTable.model()
         if from_start:
             clear_table(model)
-            self.content_cursor = 0
-        if self.content_cursor is None:
-            return
-        match_text = self.ui.scanSearchLineEdit.text()
-        page = handler.load_page(
-            r,
-            key,
-            self.content_cursor,
-            count=DEFAULT_PAGE_SIZE,
-            match=f"*{match_text}*" if match_text else "*",
-            value_range=(self.ui.minLineEdit.text(), self.ui.maxLineEdit.text()),
-        )
         self.content_cursor = page.next_cursor
         self.ui.loadMoreContentButton.setEnabled(page.next_cursor is not None)
         append_page(model, page)
@@ -503,3 +560,9 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(
             self, "Error", f"'{to_display(name)}' already exists; nothing was changed.", QMessageBox.StandardButton.Ok
         )
+
+
+def _close_discarded_server(server: ConnectedServer | None) -> None:
+    """A connect result nobody will use (window closed, superseded) still owns an open session."""
+    if server is not None:
+        server.session.close()

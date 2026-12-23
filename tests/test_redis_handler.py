@@ -159,11 +159,12 @@ def test_sentinel_uses_master_for(monkeypatch):
     client = _Client()
 
     class FakeSentinel:
-        def __init__(self, nodes):
+        def __init__(self, nodes, sentinel_kwargs=None):
             calls["nodes"] = nodes
+            calls["sentinel_timeouts"] = sentinel_kwargs
 
-        def master_for(self, name, password=None):
-            calls["master"] = (name, password)
+        def master_for(self, name, password=None, db=0, **kwargs):
+            calls.setdefault("master", []).append((name, password, db))
             return client
 
     monkeypatch.setattr(redis_handler, "Sentinel", FakeSentinel)
@@ -172,9 +173,12 @@ def test_sentinel_uses_master_for(monkeypatch):
     )
 
     session = redis_handler.open_redis_session(conn)
+    session.client_for_db(2)
 
     assert session.client is client
-    assert calls == {"nodes": [("s1", 26379)], "master": ("mymaster", "pw")}
+    assert calls["nodes"] == [("s1", 26379)]
+    assert calls["master"] == [("mymaster", "pw", 0), ("mymaster", "pw", 2)]
+    assert calls["sentinel_timeouts"]["socket_timeout"] == redis_handler.COMMAND_TIMEOUT_SECONDS
 
 
 # --- SSH tunnel -------------------------------------------------------------------------------
@@ -290,3 +294,114 @@ def test_close_survives_tunnel_stop_failure(caplog):
     assert client.closed
     assert session.closed
     assert "ssh tunnel" in caplog.text
+
+
+# --- per-database clients ---------------------------------------------------------------------
+
+
+def test_client_for_db_uses_factory_and_caches():
+    created = {}
+
+    def factory(db):
+        created[db] = _Client(db=db)
+        return created[db]
+
+    base = _Client()
+    session = redis_handler.RedisSession(client=base, client_factory=factory)
+
+    assert session.client_for_db(0) is base
+    db3 = session.client_for_db(3)
+    assert db3 is created[3]
+    assert session.client_for_db(3) is db3
+    assert list(created) == [3]
+
+
+def test_close_also_closes_per_db_clients():
+    clients = []
+
+    def factory(db):
+        clients.append(_Client())
+        return clients[-1]
+
+    session = redis_handler.RedisSession(client=_Client(), client_factory=factory)
+    session.client_for_db(1)
+    session.client_for_db(2)
+
+    session.close()
+
+    assert all(c.closed for c in clients)
+
+
+def test_client_for_db_without_factory_only_serves_db0():
+    session = redis_handler.RedisSession(client=_Client())
+    assert session.client_for_db(0) is session.client
+    with pytest.raises(ValueError, match="db 2"):
+        session.client_for_db(2)
+
+
+def test_plain_session_factory_builds_db_specific_clients(clients):
+    session = redis_handler.open_redis_session(make_connection(host="h", port=7000))
+
+    other = session.client_for_db(5)
+
+    assert other.kwargs["db"] == 5
+    assert (other.kwargs["host"], other.kwargs["port"]) == ("h", 7000)
+
+
+def test_clients_have_network_timeouts(clients):
+    redis_handler.open_redis_session(make_connection())
+    kwargs = clients.created[0].kwargs
+    assert kwargs["socket_connect_timeout"] == redis_handler.CONNECT_TIMEOUT_SECONDS
+    assert kwargs["socket_timeout"] == redis_handler.COMMAND_TIMEOUT_SECONDS
+
+
+def test_get_dbs_falls_back_when_config_is_disabled():
+    import fakeredis
+
+    plain = fakeredis.FakeRedis()  # no CONFIG GET, like many managed Redis services
+    plain.info = lambda section=None: {"db0": {"keys": 1}, "db20": {"keys": 3}}
+
+    assert redis_handler.get_dbs(plain) == 21  # highest db in INFO keyspace + 1
+
+
+def test_get_dbs_fallback_defaults_to_16():
+    import fakeredis
+
+    assert redis_handler.get_dbs(fakeredis.FakeRedis()) == 16
+
+
+def test_cluster_reports_single_db(monkeypatch):
+    class FakeCluster:
+        pass
+
+    monkeypatch.setattr(redis_handler, "RedisCluster", FakeCluster)
+    assert redis_handler.get_dbs(FakeCluster()) == 1
+
+
+def test_connect_and_describe_returns_info_and_db_count(monkeypatch, fake_redis):
+    session = redis_handler.RedisSession(client=fake_redis)
+    monkeypatch.setattr(redis_handler, "open_redis_session", lambda conn: session)
+
+    connected = redis_handler.connect_and_describe(make_connection())
+
+    assert connected.session is session
+    assert "redis_version" in connected.info
+    assert connected.db_count == 16
+
+
+def test_connect_and_describe_unreachable(monkeypatch):
+    monkeypatch.setattr(redis_handler, "open_redis_session", lambda conn: None)
+    assert redis_handler.connect_and_describe(make_connection()) is None
+
+
+def test_connect_and_describe_closes_session_if_describe_fails(monkeypatch):
+    class InfoFails(_Client):
+        def info(self, *a):
+            raise redis.ConnectionError("dropped")
+
+    session = redis_handler.RedisSession(client=InfoFails())
+    monkeypatch.setattr(redis_handler, "open_redis_session", lambda conn: session)
+
+    with pytest.raises(redis.ConnectionError):
+        redis_handler.connect_and_describe(make_connection())
+    assert session.closed

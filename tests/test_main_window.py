@@ -7,8 +7,10 @@ from PySide6.QtCore import Qt
 
 from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
 from core import database_handler as dbh
+from core import redis_handler
 from tests.conftest import FAKE_DB_COUNT, key_list, make_connection, open_key, table_rows
 from window import main_window as mw
+from window.task_runner import TaskRunner
 
 STACK_INFO, STACK_STRING, STACK_TABLE = 0, 1, 2
 
@@ -73,7 +75,7 @@ def test_reconnect_opens_fresh_session(connected, opened_sessions):
 def test_closing_window_closes_all_sessions(qtbot, db, opened_sessions):
     for name in ("a", "b"):
         dbh.add_or_edit_connections(make_connection(name=name), create=True)
-    w = mw.MainWindow()
+    w = mw.MainWindow(tasks=TaskRunner(inline=True))
     qtbot.addWidget(w)
     for index in range(2):
         select_connection(w, index)
@@ -89,7 +91,7 @@ def test_closing_window_closes_all_sessions(qtbot, db, opened_sessions):
 def test_app_quit_closes_all_sessions(qtbot, qapp, db, opened_sessions):
     """Cmd+Q / app.quit() may bypass closeEvent; aboutToQuit must still release everything."""
     dbh.add_or_edit_connections(make_connection(name="a"), create=True)
-    w = mw.MainWindow(app=qapp)
+    w = mw.MainWindow(app=qapp, tasks=TaskRunner(inline=True))
     qtbot.addWidget(w)
     w.connect_button_clicked(False)
 
@@ -102,7 +104,7 @@ def test_app_quit_closes_all_sessions(qtbot, qapp, db, opened_sessions):
 def test_disconnect_one_keeps_other_open(qtbot, db, opened_sessions):
     for name in ("a", "b"):
         dbh.add_or_edit_connections(make_connection(name=name), create=True)
-    w = mw.MainWindow()
+    w = mw.MainWindow(tasks=TaskRunner(inline=True))
     qtbot.addWidget(w)
     for index in range(2):
         select_connection(w, index)
@@ -115,7 +117,7 @@ def test_disconnect_one_keeps_other_open(qtbot, db, opened_sessions):
 
 
 def test_connect_failure_shows_warning(window, monkeypatch):
-    monkeypatch.setattr(mw, "open_redis_session", lambda conn: None)
+    monkeypatch.setattr(redis_handler, "open_redis_session", lambda conn: None)
     warnings = []
     monkeypatch.setattr(mw.QMessageBox, "warning", lambda *a, **k: warnings.append(a))
 
@@ -357,3 +359,28 @@ def test_unsupported_type_shows_warning(connected, fake_redis, monkeypatch):
     connected._update_content(fake_redis, b"doc", "ReJSON-RL")
 
     assert warnings == ["Redis type 'ReJSON-RL' is not supported"]
+
+
+def test_selecting_a_db_uses_a_client_bound_to_it(connected, fake_server):
+    """SELECT on a pooled client only switches one connection; each db needs its own client."""
+    from tests.conftest import FakeRedis
+
+    FakeRedis(server=fake_server, db=3).set("only-in-db3", 1)
+
+    connected.ui.dbList.setCurrentIndex(3)
+    connected.db_list_selected(3)
+
+    assert key_list(connected) == ["only-in-db3"]
+    open_key(connected, "only-in-db3")
+    assert connected.ui.contentStrEdit.toPlainText() == "1"
+
+
+def test_info_search_filters_cached_info(connected, monkeypatch):
+    calls = []
+    client = connected._current_redis()
+    monkeypatch.setattr(client, "info", lambda *a, **k: calls.append(1) or {})
+
+    connected.ui.infoSearchLineEdit.setText("redis")
+    connected.ui.infoSearchLineEdit.setText("redis_ver")
+
+    assert calls == []

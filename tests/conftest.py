@@ -8,12 +8,32 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import fakeredis  # noqa: E402
 import pytest  # noqa: E402
+import redis.connection  # noqa: E402
 
-from core import database_handler  # noqa: E402
+from core import database_handler, redis_handler  # noqa: E402
 from core.redis_handler import RedisSession  # noqa: E402
 from window import main_window as mw  # noqa: E402
+from window.task_runner import TaskRunner  # noqa: E402
 
 FAKE_DB_COUNT = 16
+
+
+@pytest.fixture(autouse=True)
+def _no_real_redis(monkeypatch):
+    """Safety net: tests must never open a socket to a real Redis (a developer's local one included).
+
+    fakeredis connections override ``_connect``, so only real TCP/SSL/unix connections hit this.
+    """
+
+    def refuse(self, *args, **kwargs):
+        raise RuntimeError(f"test tried to connect to a real Redis at {getattr(self, 'host', '?')}")
+
+    for cls in (
+        redis.connection.Connection,
+        redis.connection.SSLConnection,
+        redis.connection.UnixDomainSocketConnection,
+    ):
+        monkeypatch.setattr(cls, "_connect", refuse)
 
 
 class FakeRedis(fakeredis.FakeRedis):
@@ -33,9 +53,13 @@ def db(tmp_path):
 
 
 @pytest.fixture
-def fake_redis():
-    server = fakeredis.FakeServer()
-    return FakeRedis(server=server)
+def fake_server():
+    return fakeredis.FakeServer()
+
+
+@pytest.fixture
+def fake_redis(fake_server):
+    return FakeRedis(server=fake_server)
 
 
 def make_connection(**overrides) -> database_handler.Connection:
@@ -44,23 +68,24 @@ def make_connection(**overrides) -> database_handler.Connection:
 
 
 @pytest.fixture
-def opened_sessions(fake_redis, monkeypatch) -> list[RedisSession]:
+def opened_sessions(fake_redis, fake_server, monkeypatch) -> list[RedisSession]:
     """Every RedisSession the window opens (all share one fake server)."""
     sessions: list[RedisSession] = []
 
     def fake_open(connection):
-        session = RedisSession(client=fake_redis)
+        session = RedisSession(client=fake_redis, client_factory=lambda db: FakeRedis(server=fake_server, db=db))
         sessions.append(session)
         return session
 
-    monkeypatch.setattr(mw, "open_redis_session", fake_open)
+    monkeypatch.setattr(redis_handler, "open_redis_session", fake_open)
     return sessions
 
 
 @pytest.fixture
 def window(qtbot, db, opened_sessions):
+    """MainWindow whose background tasks run inline, so tests can assert right after an action."""
     database_handler.add_or_edit_connections(make_connection(name="local"), create=True)
-    w = mw.MainWindow()
+    w = mw.MainWindow(tasks=TaskRunner(inline=True))
     qtbot.addWidget(w)
     return w
 
