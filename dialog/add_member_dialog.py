@@ -1,82 +1,51 @@
-import json
 from collections.abc import Callable
 
-from PySide6.QtWidgets import QDialog, QMessageBox
-from redis.client import Redis
+from PySide6.QtWidgets import QDialog, QLayout, QMessageBox
 
+from core.key_writer import NewMember, parse_stream_fields
 from ui.ui_add_member import Ui_AddMemberDialog
+
+# Which optional inputs each type uses (the value input is always shown).
+_INPUTS_BY_TYPE = {
+    "list": set(),
+    "hash": {"field"},
+    "set": set(),
+    "zset": {"score"},
+    "stream": {"id"},
+}
 
 
 class AddMemberDialog(QDialog):
-    def __init__(self, r: Redis, shown_redis_key: dict, on_added: Callable[[], None] | None = None, parent=None):
+    """Asks for a member of a ``key_type`` key; the caller writes it (``on_submit(NewMember)``)."""
+
+    def __init__(self, key_type: str, on_submit: Callable[[NewMember], None], parent=None):
         super().__init__(parent)
         self.ui = Ui_AddMemberDialog()
-        self.ui.setupUi(self)
-        self.r = r
-        self.shown_redis_key = shown_redis_key
-        self.on_added = on_added  # e.g. reload the shown key
-        self.ui.buttonBox.accepted.connect(self.save_member_clicked)
-        if not self.r or not self.shown_redis_key:
-            QMessageBox.warning(self, "Error", "Can't find current redis key", QMessageBox.StandardButton.Ok)
-            return
-        self.key = self.shown_redis_key["key"]
-        self.key_type = self.shown_redis_key["type"]
-        if self.key_type == "list":
-            self._hide_field_layout()
-            self._hide_score_layout()
-            self._hide_id_layout()
-        elif self.key_type == "hash":
-            self._hide_score_layout()
-            self._hide_id_layout()
-        elif self.key_type == "set":
-            self._hide_field_layout()
-            self._hide_score_layout()
-            self._hide_id_layout()
-        elif self.key_type == "zset":
-            self._hide_field_layout()
-            self._hide_id_layout()
-        elif self.key_type == "stream":
-            self._hide_field_layout()
-            self._hide_score_layout()
+        self.ui.setupUi(self)  # wires OK to accept()
+        self.key_type = key_type
+        self.on_submit = on_submit
+        used = _INPUTS_BY_TYPE.get(key_type, set())
+        for name, layout in (("field", self.ui.fieldLayout), ("score", self.ui.scoreLayout), ("id", self.ui.idLayout)):
+            if name not in used:
+                _hide(layout)
 
-    def _hide_field_layout(self):
-        for i in range(self.ui.fieldLayout.count()):
-            self.ui.fieldLayout.itemAt(i).widget().hide()
-
-    def _hide_score_layout(self):
-        for i in range(self.ui.scoreLayout.count()):
-            self.ui.scoreLayout.itemAt(i).widget().hide()
-
-    def _hide_id_layout(self):
-        for i in range(self.ui.idLayout.count()):
-            self.ui.idLayout.itemAt(i).widget().hide()
-
-    def save_member_clicked(self):
-        field = self.ui.FieldInput.text()
-        score = self.ui.ScoreInput.text()
-        stream_id = self.ui.IdInput.text()
-        value = self.ui.ValueTextEdit.toPlainText()
-        if self.key_type == "list":
-            self.r.rpush(self.key, value)
-        elif self.key_type == "hash":
-            self.r.hset(self.key, field, value)
-        elif self.key_type == "set":
-            self.r.sadd(self.key, value)
-        elif self.key_type == "zset":
-            self.r.zadd(self.key, {value: score})
-        elif self.key_type == "stream":
+    def accept(self) -> None:
+        member = NewMember(
+            value=self.ui.ValueTextEdit.toPlainText(),
+            field=self.ui.FieldInput.text(),
+            score=self.ui.ScoreInput.text(),
+            stream_id=self.ui.IdInput.text(),
+        )
+        if self.key_type == "stream":
             try:
-                fields = json.loads(value)
-                if type(fields) is list:
-                    new_fields = {}
-                    index = 0
-                    for v in fields:
-                        new_fields[f"{index}"] = str(v)
-                        index += 1
-                    fields = new_fields
-            except Exception:
-                QMessageBox.warning(self, "Error", "Value must be Json Object.", QMessageBox.StandardButton.Ok)
-                return
-            self.r.xadd(self.key, fields, stream_id)
-        if self.on_added is not None:
-            self.on_added()
+                parse_stream_fields(member.value)
+            except ValueError as error:
+                QMessageBox.warning(self, "Error", str(error), QMessageBox.StandardButton.Ok)
+                return  # stay open so the input can be fixed
+        self.on_submit(member)
+        super().accept()
+
+
+def _hide(layout: QLayout) -> None:
+    for i in range(layout.count()):
+        layout.itemAt(i).widget().hide()

@@ -2,12 +2,13 @@
 
 from functools import partial
 
-from PySide6.QtCore import QModelIndex, QObject, QPoint, Qt, Signal
+from PySide6.QtCore import QModelIndex, QObject, QPersistentModelIndex, QPoint, Qt, Signal
 from PySide6.QtGui import QAction, QCursor, QStandardItemModel
 from PySide6.QtWidgets import QMainWindow, QMenu
 
 from common.raw_item import RAW_ROLE, raw_item
 from core.codec import to_display
+from core.key_writer import create_key
 from core.redis_data_handler.redis_data_handler import DEFAULT_PAGE_SIZE, typed_bytes
 from core.redis_handler import get_keys
 from dialog.add_key_dialog import AddKeyDialog
@@ -29,6 +30,7 @@ class KeyPanel(QObject):
         self._ws = workspace
         self._cursor = 0
         self._renaming = None  # raw bytes of the key being renamed
+        self._updating = False  # True while the panel itself writes to the model (not a user edit)
 
         ui.searchInput.returnPressed.connect(self.refresh)
         ui.refreshKeysButton.clicked.connect(self.refresh)
@@ -93,24 +95,47 @@ class KeyPanel(QObject):
         if self._ws.connection_id:
             self.key_selected.emit(index.data(RAW_ROLE))
 
-    # --- editing ---------------------------------------------------------------------------
+    # --- editing (writes run in the background) ------------------------------------------
 
     def begin_rename(self, index: QModelIndex) -> None:
         self._renaming = index.data(RAW_ROLE)
 
     def _renamed(self, index: QModelIndex) -> None:
-        # Cleared first, so the setData calls below do not re-enter the rename.
+        if self._updating:
+            return
         old_key, self._renaming = self._renaming, None
         r = self._ws.current_redis()
         if old_key is None or not r:
             return
         new_key = typed_bytes(index.data())
-        model = self._ui.keyList.model()
-        if not r.renamenx(old_key, new_key):  # RENAME would silently overwrite the existing key
+        row = QPersistentModelIndex(index)  # survives reordering; invalid once the list is reloaded
+        feedback.run_write(
+            self._window,
+            self._ws.tasks,
+            partial(r.renamenx, old_key, new_key),  # RENAME would silently overwrite an existing key
+            on_success=partial(self._on_renamed, row, old_key, new_key),
+            on_error=partial(self._on_rename_failed, row, old_key),
+        )
+
+    def _on_renamed(self, row: QPersistentModelIndex, old_key: bytes, new_key: bytes, renamed: bool) -> None:
+        if not renamed:
             feedback.warn_name_taken(self._window, new_key)
-            model.setData(index, to_display(old_key))
+            self._set_row(row, to_display(old_key), Qt.ItemDataRole.EditRole)
             return
-        model.setData(index, new_key, RAW_ROLE)
+        self._set_row(row, new_key, RAW_ROLE)
+
+    def _on_rename_failed(self, row: QPersistentModelIndex, old_key: bytes, error: BaseException) -> None:
+        feedback.show_task_error(self._window, error)
+        self._set_row(row, to_display(old_key), Qt.ItemDataRole.EditRole)
+
+    def _set_row(self, row: QPersistentModelIndex, value, role: int) -> None:
+        if not row.isValid():  # the list was reloaded meanwhile
+            return
+        self._updating = True
+        try:
+            self._ui.keyList.model().setData(row, value, role)
+        finally:
+            self._updating = False
 
     def _menu(self, _point: QPoint) -> None:
         menu = QMenu()
@@ -119,11 +144,19 @@ class KeyPanel(QObject):
 
     def delete_current(self) -> None:
         r = self._ws.current_redis()
-        if not r:
+        key = self._ui.keyList.currentIndex().data(RAW_ROLE)
+        if not r or key is None:
             return
-        r.delete(self._ui.keyList.currentIndex().data(RAW_ROLE))
-        self.refresh()
+        feedback.run_write(self._window, self._ws.tasks, partial(r.delete, key), on_success=lambda _: self.refresh())
 
     def add_key(self) -> None:
         if self._ws.connection_id:
-            AddKeyDialog(self._ws.current_redis(), on_added=self.refresh, parent=self._window).exec()
+            AddKeyDialog(on_submit=self.create_key, parent=self._window).exec()
+
+    def create_key(self, name: str, key_type: str) -> None:
+        r = self._ws.current_redis()
+        if not r:
+            return
+        feedback.run_write(
+            self._window, self._ws.tasks, partial(create_key, r, name, key_type), on_success=lambda _: self.refresh()
+        )

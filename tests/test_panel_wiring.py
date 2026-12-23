@@ -5,6 +5,7 @@ clicked(bool) and activated(int) pass an argument; a slot with a matching parame
 """
 
 from tests.conftest import FakeRedis, key_list, open_key, table_rows
+from window import content_panel, key_panel
 
 
 def test_refresh_keys_button_restarts_the_list(connected, fake_redis):
@@ -60,3 +61,32 @@ def test_disconnect_clears_keys_and_content(connected, fake_redis):
 
     assert key_list(connected) == []
     assert table_rows(connected) == []
+
+
+def test_add_key_button_creates_key_through_dialog(connected, fake_redis, monkeypatch):
+    def fill_and_ok(dialog):
+        dialog.ui.keyNameInput.setText("new")
+        dialog.ui.keyTypeList.setCurrentText("set")
+        dialog.accept()
+
+    monkeypatch.setattr(key_panel.AddKeyDialog, "exec", fill_and_ok)
+    connected.ui.addKeyButton.click()
+
+    assert fake_redis.type("new") == b"set"
+    assert key_list(connected) == ["new"]
+
+
+def test_add_member_button_adds_through_dialog(connected, fake_redis, monkeypatch):
+    fake_redis.sadd("s", "a")
+    connected.keys.search()
+    open_key(connected, "s")
+
+    def fill_and_ok(dialog):
+        dialog.ui.ValueTextEdit.setPlainText("b")
+        dialog.accept()
+
+    monkeypatch.setattr(content_panel.AddMemberDialog, "exec", fill_and_ok)
+    connected.ui.addMemberButton.click()
+
+    assert fake_redis.smembers("s") == {b"a", b"b"}
+    assert sorted(table_rows(connected)) == [["a"], ["b"]]

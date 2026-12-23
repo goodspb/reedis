@@ -1,6 +1,8 @@
 import pytest
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from core import database_handler as dbh
+from core.key_writer import NewMember
 from dialog import add_or_edit_connection_dialog as conn_dlg
 from dialog.add_key_dialog import AddKeyDialog
 from dialog.add_member_dialog import AddMemberDialog
@@ -19,105 +21,103 @@ def no_message_boxes(monkeypatch):
 # --- AddKeyDialog ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("key_type", ["string", "list", "hash", "set", "zset", "stream"])
-def test_add_key_creates_key_of_type(connected, fake_redis, qtbot, key_type):
-    dialog = AddKeyDialog(fake_redis, on_added=connected.keys.refresh, parent=connected)
+def _key_dialog(qtbot, submitted):
+    dialog = AddKeyDialog(on_submit=lambda name, key_type: submitted.append((name, key_type)))
     qtbot.addWidget(dialog)
+    return dialog
+
+
+@pytest.mark.parametrize("key_type", ["string", "list", "hash", "set", "zset", "stream"])
+def test_add_key_dialog_submits_name_and_type(qtbot, key_type):
+    submitted = []
+    dialog = _key_dialog(qtbot, submitted)
     dialog.ui.keyNameInput.setText("new")
     dialog.ui.keyTypeList.setCurrentText(key_type)
 
-    dialog.save_key_clicked()
+    dialog.accept()
+
+    assert submitted == [("new", key_type)]
+    assert dialog.result() == QDialog.DialogCode.Accepted
+
+
+def test_add_key_dialog_requires_a_name(qtbot, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a[2]))
+    submitted = []
+    dialog = _key_dialog(qtbot, submitted)
+
+    dialog.accept()
+
+    assert warnings and submitted == []
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+
+@pytest.mark.parametrize("key_type", ["string", "list", "hash", "set", "zset", "stream"])
+def test_create_key_from_panel_writes_and_lists_it(connected, fake_redis, key_type):
+    connected.keys.create_key("new", key_type)
 
     assert fake_redis.type("new") == key_type.encode()
     assert "new" in key_list(connected)
 
 
-def test_add_key_without_connection_warns(connected, qtbot, no_message_boxes):
-    dialog = AddKeyDialog(None, on_added=connected.keys.refresh, parent=connected)
-    qtbot.addWidget(dialog)
-    dialog.save_key_clicked()
-    assert no_message_boxes == ["warning"]
-
-
 # --- AddMemberDialog ------------------------------------------------------------------------
 
 
-def _member_dialog(connected, fake_redis, qtbot, key, key_type):
-    dialog = AddMemberDialog(
-        fake_redis, {"key": key, "type": key_type}, on_added=connected.content.refresh, parent=connected
-    )
+def _member_dialog(qtbot, key_type, submitted):
+    dialog = AddMemberDialog(key_type, on_submit=submitted.append)
     qtbot.addWidget(dialog)
     return dialog
 
 
-def test_add_member_list(connected, fake_redis, qtbot):
+@pytest.mark.parametrize(
+    ("key_type", "inputs", "expected"),
+    [
+        ("list", {"ValueTextEdit": "b"}, NewMember(value="b")),
+        ("hash", {"FieldInput": "f", "ValueTextEdit": "v"}, NewMember(value="v", field="f")),
+        ("set", {"ValueTextEdit": "m"}, NewMember(value="m")),
+        ("zset", {"ScoreInput": "2.5", "ValueTextEdit": "m"}, NewMember(value="m", score="2.5")),
+        ("stream", {"IdInput": "*", "ValueTextEdit": '{"a": "1"}'}, NewMember(value='{"a": "1"}', stream_id="*")),
+    ],
+)
+def test_add_member_dialog_submits_inputs(qtbot, key_type, inputs, expected):
+    submitted = []
+    dialog = _member_dialog(qtbot, key_type, submitted)
+    for name, text in inputs.items():
+        widget = getattr(dialog.ui, name)
+        (widget.setPlainText if name == "ValueTextEdit" else widget.setText)(text)
+
+    dialog.accept()
+
+    assert submitted == [expected]
+
+
+def test_add_member_dialog_rejects_invalid_stream_json(qtbot, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a[2]))
+    submitted = []
+    dialog = _member_dialog(qtbot, "stream", submitted)
+    dialog.ui.ValueTextEdit.setPlainText("not json")
+
+    dialog.accept()
+
+    assert warnings and submitted == []
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+
+def test_add_member_from_panel_writes_and_reloads(connected, fake_redis):
     fake_redis.rpush("l", "a")
     connected.keys.search()
     open_key(connected, "l")
-    dialog = _member_dialog(connected, fake_redis, qtbot, "l", "list")
-    dialog.ui.ValueTextEdit.setPlainText("b")
 
-    dialog.save_member_clicked()
+    connected.content.add_member(NewMember(value="b"))
 
     assert fake_redis.lrange("l", 0, -1) == [b"a", b"b"]
     assert table_rows(connected) == [["a"], ["b"]]
 
 
-def test_add_member_hash(connected, fake_redis, qtbot):
-    dialog = _member_dialog(connected, fake_redis, qtbot, "h", "hash")
-    dialog.ui.FieldInput.setText("f")
-    dialog.ui.ValueTextEdit.setPlainText("v")
-    dialog.save_member_clicked()
-    assert fake_redis.hget("h", "f") == b"v"
-
-
-def test_add_member_set(connected, fake_redis, qtbot):
-    dialog = _member_dialog(connected, fake_redis, qtbot, "s", "set")
-    dialog.ui.ValueTextEdit.setPlainText("m")
-    dialog.save_member_clicked()
-    assert fake_redis.smembers("s") == {b"m"}
-
-
-def test_add_member_zset(connected, fake_redis, qtbot):
-    dialog = _member_dialog(connected, fake_redis, qtbot, "z", "zset")
-    dialog.ui.ScoreInput.setText("2.5")
-    dialog.ui.ValueTextEdit.setPlainText("m")
-    dialog.save_member_clicked()
-    assert fake_redis.zscore("z", "m") == 2.5
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [('{"a": "1"}', {b"a": b"1"}), ('["x", "y"]', {b"0": b"x", b"1": b"y"})],
-)
-def test_add_member_stream(connected, fake_redis, qtbot, value, expected):
-    dialog = _member_dialog(connected, fake_redis, qtbot, "x", "stream")
-    dialog.ui.IdInput.setText("*")
-    dialog.ui.ValueTextEdit.setPlainText(value)
-
-    dialog.save_member_clicked()
-
-    ((_, fields),) = fake_redis.xrange("x")
-    assert fields == expected
-
-
-def test_add_member_stream_rejects_invalid_json(connected, fake_redis, qtbot, monkeypatch):
-    from dialog import add_member_dialog
-
-    warnings = []
-    monkeypatch.setattr(add_member_dialog.QMessageBox, "warning", lambda *a, **k: warnings.append(a))
-    dialog = _member_dialog(connected, fake_redis, qtbot, "x", "stream")
-    dialog.ui.ValueTextEdit.setPlainText("not json")
-
-    dialog.save_member_clicked()
-
-    assert warnings
-    assert not fake_redis.exists("x")
-
-
 @pytest.mark.parametrize("key_type", ["list", "hash", "set", "zset", "stream"])
-def test_add_member_hides_irrelevant_inputs(connected, fake_redis, qtbot, key_type):
-    dialog = _member_dialog(connected, fake_redis, qtbot, "k", key_type)
+def test_add_member_hides_irrelevant_inputs(qtbot, key_type):
+    dialog = _member_dialog(qtbot, key_type, [])
     dialog.show()
     visible = {
         "field": dialog.ui.FieldInput.isVisible(),

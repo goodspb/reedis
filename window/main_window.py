@@ -11,7 +11,7 @@ from ui.ui_main import Ui_MainWindow
 from window.connection_panel import ConnectionPanel
 from window.content_panel import ContentPanel
 from window.key_panel import KeyPanel
-from window.task_runner import TaskRunner
+from window.task_runner import SHUTDOWN_WAIT_MS, TaskRunner
 from window.workspace import Workspace
 
 # The ui module is generated from ui/main.ui:
@@ -39,15 +39,23 @@ class MainWindow(QMainWindow):
 
         if app is not None:
             # Cmd+Q / app.quit() can end the event loop without a closeEvent.
-            app.aboutToQuit.connect(self.close_all_sessions)
+            app.aboutToQuit.connect(self._on_app_quit)
 
     def show_contact(self) -> None:
         ContactDialog(parent=self).exec()
 
-    def close_all_sessions(self) -> None:
+    def shutdown(self, wait_ms: int) -> None:
+        """Close every session and stop background work for good (safe to call twice).
+
+        Connections still being opened are closed when they arrive, even with no event loop left.
+        """
         self.workspace.close_all()
+        self.workspace.tasks.shutdown(wait_ms=wait_ms)
+
+    def _on_app_quit(self) -> None:
+        # Brief wait: lets in-flight work finish cleanly without holding up the quit for long.
+        self.shutdown(wait_ms=SHUTDOWN_WAIT_MS)
 
     def closeEvent(self, event):
-        self.close_all_sessions()
-        self.workspace.tasks.shutdown(wait_ms=0)
+        self.shutdown(wait_ms=0)  # closing the window must not wait on the network
         super().closeEvent(event)

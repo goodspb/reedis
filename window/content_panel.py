@@ -2,13 +2,14 @@
 
 from functools import partial
 
-from PySide6.QtCore import QModelIndex, QObject, QPoint, Qt
+from PySide6.QtCore import QModelIndex, QObject, QPersistentModelIndex, QPoint, Qt
 from PySide6.QtGui import QAction, QCursor, QGuiApplication, QStandardItemModel
 from PySide6.QtWidgets import QHeaderView, QMainWindow, QMenu
 
 from common.raw_item import RAW_ROLE, cell_value
 from core.codec import to_display
 from core.content_loader import LoadedContent, load_content
+from core.key_writer import NewMember, add_member
 from core.redis_data_handler.redis_data_handler import DEFAULT_PAGE_SIZE, NameTakenError, Page, StringValue
 from core.redis_data_handler.redis_data_handler_factory import get_handler
 from core.redis_handler import apply_ttl
@@ -19,6 +20,7 @@ from window.content_view import append_page, clear_table
 from window.workspace import CHANNEL_CONTENT, STACK_STRING, STACK_TABLE, Workspace
 
 NO_EXPIRY = "-1"
+SAVED_MESSAGE, SAVED_MESSAGE_MS = "Saved", 3000
 
 
 class ContentPanel(QObject):
@@ -30,11 +32,12 @@ class ContentPanel(QObject):
         self.shown_key: dict | None = None  # {"key": raw bytes, "type": redis type} of the opened key
         self._cursor: int | None = 0  # next page of the shown collection; None once exhausted
         self._editing_row = None  # raw bytes of the row being edited, before the edit
+        self._updating = False  # True while the panel itself writes to the model (not a user edit)
 
         ui.saveContentButton.clicked.connect(self.save)
         ui.refreshContentButton.clicked.connect(self.refresh)
         ui.loadMoreContentButton.clicked.connect(self.load_more)
-        ui.addMemberButton.clicked.connect(self.add_member)
+        ui.addMemberButton.clicked.connect(self.open_add_member)
         ui.contentTypeList.activated.connect(self.refresh)
         ui.scanSearchLineEdit.returnPressed.connect(self.refresh)
         ui.minLineEdit.returnPressed.connect(self.refresh)
@@ -124,7 +127,7 @@ class ContentPanel(QObject):
         self._ui.loadMoreContentButton.setEnabled(page.next_cursor is not None)
         append_page(model, page)
 
-    # --- editing ---------------------------------------------------------------------------
+    # --- editing (writes run in the background) ------------------------------------------
 
     def save(self) -> None:
         """Write the TTL, and the string value when it is shown losslessly."""
@@ -139,14 +142,24 @@ class ContentPanel(QObject):
         key = self.shown_key["key"]
         # Read-only views (non-UTF-8, rendered pickles…) would overwrite the real bytes.
         if self.shown_key["type"] == "string" and not self._ui.contentStrEdit.isReadOnly():
-            get_handler("string").save(r, key, self._ui.contentStrEdit.toPlainText(), ttl)
+            work = partial(get_handler("string").save, r, key, self._ui.contentStrEdit.toPlainText(), ttl)
         else:
-            apply_ttl(r, key, ttl)
+            work = partial(apply_ttl, r, key, ttl)
+        feedback.run_write(self._window, self._ws.tasks, work, on_success=self._on_saved)
 
-    def add_member(self) -> None:
+    def _on_saved(self, _result) -> None:
+        self._window.statusBar().showMessage(SAVED_MESSAGE, SAVED_MESSAGE_MS)
+
+    def open_add_member(self) -> None:
+        if self._ws.current_redis() and self.shown_key:
+            AddMemberDialog(self.shown_key["type"], on_submit=self.add_member, parent=self._window).exec()
+
+    def add_member(self, member: NewMember) -> None:
         r = self._ws.current_redis()
-        if r and self.shown_key:
-            AddMemberDialog(r, self.shown_key, on_added=self.refresh, parent=self._window).exec()
+        if not r or not self.shown_key:
+            return
+        work = partial(add_member, r, self.shown_key["key"], self.shown_key["type"], member)
+        feedback.run_write(self._window, self._ws.tasks, work, on_success=lambda _: self.refresh())
 
     def _menu(self, _point: QPoint) -> None:
         menu = QMenu()
@@ -160,13 +173,14 @@ class ContentPanel(QObject):
 
     def delete_current_row(self) -> None:
         r = self._ws.current_redis()
-        if not r or not self.shown_key:
+        row = self._ui.contentTable.currentIndex().row()
+        if not r or not self.shown_key or row < 0:
             return
         model = self._ui.contentTable.model()
-        row = self._ui.contentTable.currentIndex().row()
+        # Read on the UI thread: the handler checks them so it never deletes a row that changed meanwhile.
         values = tuple(cell_value(model, row, column) for column in range(model.columnCount()))
-        get_handler(self.shown_key["type"]).delete_row(r, self.shown_key["key"], row, values)
-        self.refresh()
+        work = partial(get_handler(self.shown_key["type"]).delete_row, r, self.shown_key["key"], row, values)
+        feedback.run_write(self._window, self._ws.tasks, work, on_success=lambda _: self.refresh())
 
     def begin_edit(self, index: QModelIndex) -> None:
         model = self._ui.contentTable.model()
@@ -174,20 +188,41 @@ class ContentPanel(QObject):
         self._editing_row = [cell_value(model, index.row(), column) for column in range(model.columnCount())]
 
     def _edited(self, index: QModelIndex) -> None:
-        # Cleared first: handlers update the cell's raw bytes, which emits dataChanged again.
+        if self._updating:
+            return
         old_row, self._editing_row = self._editing_row, None
         r = self._ws.current_redis()
         if old_row is None or not r or not self.shown_key:
             return
-        model = self._ui.contentTable.model()
         handler = get_handler(self.shown_key["type"])
-        try:
-            stored = handler.edit_cell(
-                r, self.shown_key["key"], index.row(), index.column(), str(index.data()), old_row
-            )
-        except NameTakenError as error:
+        work = partial(
+            handler.edit_cell, r, self.shown_key["key"], index.row(), index.column(), str(index.data()), old_row
+        )
+        cell = QPersistentModelIndex(index)  # invalid once the table is reloaded
+        feedback.run_write(
+            self._window,
+            self._ws.tasks,
+            work,
+            on_success=partial(self._on_cell_saved, cell),
+            on_error=partial(self._on_cell_failed, cell, old_row[index.column()]),
+        )
+
+    def _on_cell_saved(self, cell: QPersistentModelIndex, stored) -> None:
+        if isinstance(stored, bytes):  # the bytes now in Redis, for the next edit of this cell
+            self._set_cell(cell, stored, RAW_ROLE)
+
+    def _on_cell_failed(self, cell: QPersistentModelIndex, old_value: bytes, error: BaseException) -> None:
+        if isinstance(error, NameTakenError):
             feedback.warn_name_taken(self._window, error.name)
-            model.setData(index, to_display(old_row[index.column()]))
+        else:
+            feedback.show_task_error(self._window, error)
+        self._set_cell(cell, to_display(old_value), Qt.ItemDataRole.EditRole)
+
+    def _set_cell(self, cell: QPersistentModelIndex, value, role: int) -> None:
+        if not cell.isValid():  # the table was reloaded meanwhile
             return
-        if isinstance(stored, bytes):
-            model.setData(index, stored, RAW_ROLE)
+        self._updating = True
+        try:
+            self._ui.contentTable.model().setData(cell, value, role)
+        finally:
+            self._updating = False

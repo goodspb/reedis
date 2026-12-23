@@ -1,17 +1,21 @@
-"""Status-bar messages and warning boxes shared by the main window's panels."""
+"""Status-bar messages, warning boxes and background writes shared by the main window's panels."""
 
 import logging
+from collections.abc import Callable
+from typing import Any
 
 from PySide6.QtWidgets import QMainWindow, QMessageBox
 
 from core.codec import to_display
 from core.content_loader import KeyNotFoundError
 from core.redis_data_handler.redis_data_handler_factory import UnsupportedTypeError
+from window.task_runner import TaskRunner
 
 logger = logging.getLogger(__name__)
 
 # Errors whose message is meant for the user as is; anything else is reported as a Redis error.
 EXPECTED_ERRORS = (KeyNotFoundError, UnsupportedTypeError)
+SAVING_MESSAGE = "Saving…"
 
 
 def set_status(window: QMainWindow, message: str = "") -> None:
@@ -36,3 +40,30 @@ def show_task_error(window: QMainWindow, error: BaseException) -> None:
 
 def warn_name_taken(window: QMainWindow, name: bytes) -> None:
     warn(window, f"'{to_display(name)}' already exists; nothing was changed.")
+
+
+def run_write(
+    window: QMainWindow,
+    tasks: TaskRunner,
+    work: Callable[[], Any],
+    on_success: Callable[[Any], None],
+    on_error: Callable[[BaseException], None] | None = None,
+) -> None:
+    """Run a write in the background with a status message; errors are shown unless ``on_error`` takes them.
+
+    No channel: a later write must not make an earlier one's result stale (each needs its follow-up).
+    """
+
+    def succeeded(result: Any) -> None:
+        set_status(window)
+        on_success(result)
+
+    def failed(error: BaseException) -> None:
+        set_status(window)
+        if on_error is None:
+            show_task_error(window, error)
+        else:
+            on_error(error)
+
+    set_status(window, SAVING_MESSAGE)
+    tasks.run(work, on_success=succeeded, on_error=failed)
