@@ -61,6 +61,7 @@ Integration tests need `redis-server` and `redis-cli` on PATH; without them, or 
 
 ## Commits and releases
 
+- `README.md` has translations in `README.zh-CN.md` and `README.ja.md`: change all three together.
 - Conventional commits: `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`, `ci:`, `perf:`.
 - Work lands directly on `main`. The git remote is named `main`, so push with `git push main main`.
 - CI (`.github/workflows/ci.yml`) runs lint, unit tests on macOS/Linux/Windows and integration tests on

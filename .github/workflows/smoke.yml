@@ -63,7 +63,8 @@ jobs:
             kill "$pid"
             status=0
           else
-            wait "$pid"; echo "exited early with status $?"
+            code=0; wait "$pid" || code=$?  # without "|| ...", bash -e would stop here and hide the logs
+            echo "exited early with status $code"
             status=1
           fi
           echo "--- app output"; cat app.log

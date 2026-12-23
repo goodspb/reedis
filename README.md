@@ -1,5 +1,14 @@
 # Reedis
 
+[![CI](https://github.com/goodspb/reedis/actions/workflows/ci.yml/badge.svg)](https://github.com/goodspb/reedis/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/goodspb/reedis)](https://github.com/goodspb/reedis/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/goodspb/reedis/total)](https://github.com/goodspb/reedis/releases)
+[![Python](https://img.shields.io/badge/python-3.14-blue)](https://www.python.org/)
+[![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/goodspb/reedis/releases/latest)
+[![License](https://img.shields.io/github/license/goodspb/reedis)](LICENSE)
+
+English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
+
 <img src="./resource/icons/icon-512.png" alt="Reedis" width="128">
 
 Redis GUI for Django user
@@ -67,13 +76,41 @@ CI runs lint and tests on Linux / macOS / Windows, plus the integration tests on
 pushing a `v*` tag builds packages (macOS Apple silicon and Intel, Linux, Windows) and publishes them as a
 GitHub Release.
 
-## TODO List
+## Roadmap
 
-- [x] Build package for Windows and Linux
-- [x] Support open multi connections at some time
-- [ ] Add more basic setting 
-- [ ] GUI upgrade ( maybe add theme? )
-- [ ] TBD
+Reedis is not trying to match every feature of a general-purpose Redis client. It aims to be a small,
+native app that understands what Django stores in Redis.
+
+### Done
+
+- [x] Packages for macOS (Apple silicon and Intel), Linux and Windows, published as GitHub Releases
+- [x] Several connections open at the same time
+- [x] SSH tunnel (password or private key), SSL/TLS, Sentinel and Cluster connections, with integration tests
+
+### Next: the basics
+
+- [ ] Read-only connections: every write disabled, for production servers
+- [ ] Key tree view: group keys by `:` into folders
+- [ ] Select several keys and delete them in one go
+- [ ] Test a connection before saving it
+- [ ] Clone and search saved connections
+
+### Then: made for Django
+
+- [ ] Recognise Django cache keys (`KEY_PREFIX:version:key`) and show the key name your code uses
+- [ ] Look a value up by the key name passed to `cache.get()`
+- [ ] Detect django-redis serializers (pickle, JSON, msgpack) and compressors (zlib, lzma, lz4, zstd)
+- [ ] Decode Django session data
+- [ ] Clear the cache of one prefix or version, after confirmation
+
+### Later
+
+- [ ] Command console (blocks write commands on read-only connections)
+- [ ] Dark theme
+- [ ] Big-key and memory analysis
+- [ ] Slow log viewer
+- [ ] Export and import keys
+- [ ] Signed and notarised macOS app; Homebrew cask and winget packages
 
 ## Thanks
 
