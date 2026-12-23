@@ -1,7 +1,6 @@
 # Reedis
-![Reedis](./resource/icons/logo.png "Reedis")
 
-(Forgive me for designing this ugly logo by myself.) 
+<img src="./resource/icons/icon-512.png" alt="Reedis" width="128">
 
 Redis GUI for Django user
 

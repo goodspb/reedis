@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow
 
 from dialog.contact_dialog import ContactDialog
 from ui.ui_main import Ui_MainWindow
+from util.resource_util import app_icon
 from window.connection_panel import ConnectionPanel
 from window.content_panel import ContentPanel
 from window.key_panel import KeyPanel
@@ -24,6 +25,7 @@ class MainWindow(QMainWindow):
         self.app = app
         self.ui = Ui_MainWindow()
         self.ui.setupUi(self)
+        self.setWindowIcon(app_icon())  # the .ui file's icon path only resolves from inside ui/
         # Redis calls run on the task runner, off the UI thread.
         self.workspace = Workspace(tasks if tasks is not None else TaskRunner(self))
 

@@ -40,6 +40,10 @@ extend-exclude = ["ui/ui_*.py", "build"]
 # T20: no print(); use logging (util/log_util.py sets it up).
 select = ["E", "W", "F", "I", "B", "UP", "T20"]
 
+[tool.ruff.lint.per-file-ignores]
+# Command-line helpers talk to the terminal.
+"script/*.py" = ["T20"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
