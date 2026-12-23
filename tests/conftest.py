@@ -92,7 +92,7 @@ def window(qtbot, db, opened_sessions):
 
 @pytest.fixture
 def connected(window):
-    window.connect_button_clicked(False)
+    window.connections.toggle()
     return window
 
 
@@ -109,4 +109,4 @@ def key_list(w) -> list[str]:
 def open_key(w, key: str):
     model = w.ui.keyList.model()
     row = key_list(w).index(key)
-    w.key_click(model.index(row, 0))
+    w.keys.key_clicked(model.index(row, 0))

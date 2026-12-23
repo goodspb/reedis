@@ -21,7 +21,7 @@ def no_message_boxes(monkeypatch):
 
 @pytest.mark.parametrize("key_type", ["string", "list", "hash", "set", "zset", "stream"])
 def test_add_key_creates_key_of_type(connected, fake_redis, qtbot, key_type):
-    dialog = AddKeyDialog(fake_redis, parent=connected)
+    dialog = AddKeyDialog(fake_redis, on_added=connected.keys.refresh, parent=connected)
     qtbot.addWidget(dialog)
     dialog.ui.keyNameInput.setText("new")
     dialog.ui.keyTypeList.setCurrentText(key_type)
@@ -33,7 +33,7 @@ def test_add_key_creates_key_of_type(connected, fake_redis, qtbot, key_type):
 
 
 def test_add_key_without_connection_warns(connected, qtbot, no_message_boxes):
-    dialog = AddKeyDialog(None, parent=connected)
+    dialog = AddKeyDialog(None, on_added=connected.keys.refresh, parent=connected)
     qtbot.addWidget(dialog)
     dialog.save_key_clicked()
     assert no_message_boxes == ["warning"]
@@ -43,14 +43,16 @@ def test_add_key_without_connection_warns(connected, qtbot, no_message_boxes):
 
 
 def _member_dialog(connected, fake_redis, qtbot, key, key_type):
-    dialog = AddMemberDialog(fake_redis, {"key": key, "type": key_type}, parent=connected)
+    dialog = AddMemberDialog(
+        fake_redis, {"key": key, "type": key_type}, on_added=connected.content.refresh, parent=connected
+    )
     qtbot.addWidget(dialog)
     return dialog
 
 
 def test_add_member_list(connected, fake_redis, qtbot):
     fake_redis.rpush("l", "a")
-    connected._search_input_key()
+    connected.keys.search()
     open_key(connected, "l")
     dialog = _member_dialog(connected, fake_redis, qtbot, "l", "list")
     dialog.ui.ValueTextEdit.setPlainText("b")

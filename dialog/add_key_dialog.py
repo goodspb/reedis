@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from PySide6.QtWidgets import QDialog, QMessageBox
 from redis.client import Redis
 
@@ -5,12 +7,12 @@ from ui.ui_add_key import Ui_AddKeyDialog
 
 
 class AddKeyDialog(QDialog):
-    def __init__(self, r: Redis, parent=None):
+    def __init__(self, r: Redis | None, on_added: Callable[[], None] | None = None, parent=None):
         super().__init__(parent)
         self.ui = Ui_AddKeyDialog()
         self.ui.setupUi(self)
         self.r = r
-        self.parent = parent
+        self.on_added = on_added  # e.g. refresh the key list
         self.ui.buttonBox.accepted.connect(self.save_key_clicked)
 
     def save_key_clicked(self):
@@ -32,5 +34,5 @@ class AddKeyDialog(QDialog):
             self.r.zadd(key_name, {"New ZSet": 1.0})
         elif key_type == "stream":
             self.r.xadd(key_name, {"New Stream": "New Value"})
-        # refresh key list
-        self.parent._search_input_key()
+        if self.on_added is not None:
+            self.on_added()

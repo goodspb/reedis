@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 
 from PySide6.QtWidgets import QDialog, QMessageBox
 from redis.client import Redis
@@ -7,13 +8,13 @@ from ui.ui_add_member import Ui_AddMemberDialog
 
 
 class AddMemberDialog(QDialog):
-    def __init__(self, r: Redis, shown_redis_key: dict, parent=None):
+    def __init__(self, r: Redis, shown_redis_key: dict, on_added: Callable[[], None] | None = None, parent=None):
         super().__init__(parent)
         self.ui = Ui_AddMemberDialog()
         self.ui.setupUi(self)
         self.r = r
         self.shown_redis_key = shown_redis_key
-        self.parent = parent
+        self.on_added = on_added  # e.g. reload the shown key
         self.ui.buttonBox.accepted.connect(self.save_member_clicked)
         if not self.r or not self.shown_redis_key:
             QMessageBox.warning(self, "Error", "Can't find current redis key", QMessageBox.StandardButton.Ok)
@@ -77,4 +78,5 @@ class AddMemberDialog(QDialog):
                 QMessageBox.warning(self, "Error", "Value must be Json Object.", QMessageBox.StandardButton.Ok)
                 return
             self.r.xadd(self.key, fields, stream_id)
-        self.parent._update_content(self.r, self.key, self.key_type)
+        if self.on_added is not None:
+            self.on_added()
