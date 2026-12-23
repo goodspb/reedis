@@ -1,32 +1,45 @@
 import json
+import logging
 import pickle
-from abc import ABC
+import pprint
 
 from PySide6.QtCore import QModelIndex
 
+from core.codec import is_text, to_display
 from core.redis_data_handler.redis_data_handler import RedisDataHandler
 
+logger = logging.getLogger(__name__)
 
-class StringHandler(RedisDataHandler, ABC):
-    def update_content(self, key: str, *args, **kw):
-        self.window.ui.stackedContents.setCurrentIndex(1)
-        content = self.r.get(key)
-        content_str = content.decode("utf-8", errors="ignore")
-        print(f"key_click string value {content_str}, size: {len(content_str)}")
-        self.window.ui.sizeLabel.setText(f"Size: {len(content_str)}")
-        content_type = self.window.ui.contentTypeList.currentText()
-        print(f"content type: {content_type}")
+
+def render_string(raw: bytes, view: str) -> tuple[str, bool]:
+    """Text to show for a string value in the given view, and whether saving that text back is lossless."""
+    if view == "Json" and is_text(raw):
         try:
-            if content_type == "Json":
-                content_str = json.dumps(json.loads(content_str), indent=4)
-            elif content_type == "Django":
-                content_str = pickle.loads(content)
-        except Exception as err:
-            print("content type convert error", err)
-        self.window.ui.contentStrEdit.setText(content_str)
+            return json.dumps(json.loads(raw), indent=4, ensure_ascii=False), True
+        except ValueError:
+            logger.info("value is not valid JSON; showing it raw")
+    elif view == "Django":
+        try:
+            # A representation of the object, not the value: never editable.
+            return pprint.pformat(pickle.loads(raw)), False
+        except Exception:
+            logger.info("value is not a Django pickle; showing it raw", exc_info=True)
+    return to_display(raw), is_text(raw)
 
-    def delete_content(self, key: str, *args, **kw):
+
+class StringHandler(RedisDataHandler):
+    def update_content(self, key: bytes, *args, **kw):
+        ui = self.window.ui
+        ui.stackedContents.setCurrentIndex(1)
+        raw = self.r.get(key) or b""
+        ui.sizeLabel.setText(f"Size: {len(raw)}")
+        text, editable = render_string(raw, ui.contentTypeList.currentText())
+        # setPlainText: setText would interpret values that look like HTML.
+        ui.contentStrEdit.setPlainText(text)
+        ui.contentStrEdit.setReadOnly(not editable)
+
+    def delete_content(self, key: bytes, row: int):
         return
 
-    def edit_content(self, key: str, index: QModelIndex, *args, **kw):
+    def edit_content(self, key: bytes, index: QModelIndex, old_row: list):
         return

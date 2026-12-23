@@ -9,19 +9,25 @@ def test_get_dbs_reads_config(fake_redis):
     assert redis_handler.get_dbs(fake_redis) == FAKE_DB_COUNT
 
 
-def test_get_keys_returns_decoded_keys(fake_redis):
+def test_get_keys_returns_raw_keys(fake_redis):
     fake_redis.mset({"user:1": "a", "user:2": "b", "order:1": "c"})
 
     cursor, keys = redis_handler.get_keys(fake_redis, 0, "user:*", 1000)
 
     assert cursor == 0
-    assert sorted(keys) == ["user:1", "user:2"]
+    assert sorted(keys) == [b"user:1", b"user:2"]
 
 
 def test_get_keys_empty_match_means_all(fake_redis):
     fake_redis.mset({"a": 1, "b": 2})
     _, keys = redis_handler.get_keys(fake_redis, 0, "", 1000)
-    assert sorted(keys) == ["a", "b"]
+    assert sorted(keys) == [b"a", b"b"]
+
+
+def test_get_keys_keeps_binary_keys(fake_redis):
+    fake_redis.set(b"\xff\xfe", 1)
+    _, keys = redis_handler.get_keys(fake_redis, 0, "*", 1000)
+    assert keys == [b"\xff\xfe"]
 
 
 def test_get_keys_paginates_until_cursor_zero(fake_redis):

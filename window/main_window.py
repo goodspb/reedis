@@ -1,11 +1,12 @@
 import json
 
-from PySide6.QtCore import QModelIndex, QPoint, QStringListModel, Qt
+from PySide6.QtCore import QModelIndex, QPoint, Qt
 from PySide6.QtGui import QAction, QCursor, QStandardItemModel
 from PySide6.QtWidgets import QHeaderView, QMainWindow, QMenu, QMessageBox
 from redis import Redis
 
 from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
+from common.raw_item import RAW_ROLE, cell_value, raw_item, text_to_bytes
 from core.database_handler import delete_connection, get_connection, get_connections
 from core.redis_data_handler.redis_data_handler_factory import RedisDataHandlerFactory
 from core.redis_handler import RedisSession, get_dbs, get_keys, open_redis_session
@@ -57,7 +58,7 @@ class MainWindow(QMainWindow):
         self.ui.keyList.doubleClicked.connect(self.key_double_clicked)
         self.ui.keyList.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.ui.keyList.customContextMenuRequested[QPoint].connect(self.key_list_menu)
-        key_list_model = QStringListModel()
+        key_list_model = QStandardItemModel()
         key_list_model.dataChanged.connect(self.key_edited)
         self.ui.keyList.setModel(key_list_model)
         self.key_list_cursor = 0
@@ -276,17 +277,14 @@ class MainWindow(QMainWindow):
             self.ui.loadMoreKeyButton.setDisabled(True)
         else:
             self.key_list_cursor = new_cursor
-        index = model.rowCount()
         for key in keys:
-            model.insertRow(index)
-            model.setData(model.index(index), key)
-            index += 1
+            model.appendRow(raw_item(key))
 
     def key_click(self, index):
         if not self.connected_redis:
             return
-        k = index.data()
-        print(f"key_click key: {k}")
+        k = index.data(RAW_ROLE)
+        print(f"key_click key: {k!r}")
         r = self._current_redis()
         key_type = r.type(k)
         print(f"key_click type: {key_type}")
@@ -297,19 +295,18 @@ class MainWindow(QMainWindow):
 
     def key_double_clicked(self, index: QModelIndex):
         print(f"key_double_clicked: {index}")
-        self.key_editing_old = index.data()
+        self.key_editing_old = index.data(RAW_ROLE)
 
     def key_edited(self, index: QModelIndex):
         print(f"key_edited: {index}")
-        if self.key_editing_old is None:
-            return
+        old_key, self.key_editing_old = self.key_editing_old, None
         r = self._current_redis()
-        if not r:
+        if old_key is None or not r:
             return
-        # rename
-        r.rename(self.key_editing_old, index.data())
-        # reset
-        self.key_editing_old = None
+        new_key = text_to_bytes(index.data())
+        r.rename(old_key, new_key)
+        # key_editing_old is already cleared, so this does not re-enter the rename.
+        self.ui.keyList.model().setData(index, new_key, RAW_ROLE)
 
     def key_list_menu(self, point):
         print(f"key_list_menu: {point}")
@@ -319,8 +316,8 @@ class MainWindow(QMainWindow):
 
     def key_delete(self):
         current_index = self.ui.keyList.currentIndex()
-        current_data = self.ui.keyList.model().data(current_index)
-        print(f"key_delete: {current_index}, {current_data}")
+        current_data = current_index.data(RAW_ROLE)
+        print(f"key_delete: {current_index}, {current_data!r}")
         r = self._current_redis()
         if not r:
             return
@@ -372,8 +369,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Error", "TTL must be digit.", QMessageBox.StandardButton.Ok)
             return
         ttl = int(ttl_text)
-        # set Content if is String
-        if redis_key["type"] == "string":
+        # set content only for strings shown losslessly (read-only views would overwrite the real bytes)
+        if redis_key["type"] == "string" and not self.ui.contentStrEdit.isReadOnly():
             key_value = self.ui.contentStrEdit.toPlainText()
             print(f"key_value:{key_value}")
             if ttl != -1:
@@ -433,8 +430,7 @@ class MainWindow(QMainWindow):
 
     def table_content_delete(self):
         current_index: QModelIndex = self.ui.contentTable.currentIndex()
-        current_data = self.ui.contentTable.model().data(current_index)
-        print(f"table_content_delete current index: {current_index.row()}, current data: {current_data}")
+        print(f"table_content_delete row: {current_index.row()}")
         r = self._current_redis()
         redis_key = self.shown_redis_key
         if not r or not redis_key:
@@ -443,7 +439,7 @@ class MainWindow(QMainWindow):
         key_type = redis_key["type"]
         # use redis data handler
         redis_data_handler = RedisDataHandlerFactory.get_data_handler(r, self, key_type)
-        redis_data_handler.delete_content(key, current_index, current_data)
+        redis_data_handler.delete_content(key, current_index.row())
         self._update_content(r, key, key_type)
 
     def stream_min_or_max_press(self):
@@ -452,24 +448,19 @@ class MainWindow(QMainWindow):
     def table_content_double_clicked(self, index: QModelIndex):
         print(f"table_content_double_clicked, row:{index.row()}, column: {index.column()}, data:{index.data()}")
         model = self.ui.contentTable.model()
-        column_list = []
-        for column in range(self.ui.contentTable.model().columnCount()):
-            column_index = model.index(index.row(), column)
-            column_list.append(model.data(column_index))
-        self.table_content_editing_old = column_list
+        # Raw bytes of the row before the edit; handlers need them to rewrite renamed fields/members.
+        self.table_content_editing_old = [cell_value(model, index.row(), c) for c in range(model.columnCount())]
         print(f"table_content_editing_old: {self.table_content_editing_old}")
 
     def table_content_edit(self, index: QModelIndex):
         print(f"key_edited, row:{index.row()}, column: {index.column()}, data:{index.data()}")
-        if self.table_content_editing_old is None:
-            return
+        # Clear first: handlers update the cell's raw bytes, which emits dataChanged again.
+        old_row, self.table_content_editing_old = self.table_content_editing_old, None
         r = self._current_redis()
         redis_key = self.shown_redis_key
-        if not r or not redis_key:
+        if old_row is None or not r or not redis_key:
             return
         key = redis_key["key"]
         key_type = redis_key["type"]
-        # use redis data handler
         redis_data_handler = RedisDataHandlerFactory.get_data_handler(r, self, key_type)
-        redis_data_handler.edit_content(key, index)
-        self.table_content_editing_old = None
+        redis_data_handler.edit_content(key, index, old_row)

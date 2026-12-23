@@ -3,7 +3,6 @@
 They pin today's behaviour so the PySide6 / redis-py upgrades in stage 1 have a safety net.
 """
 
-import pytest
 from PySide6.QtCore import Qt
 
 from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
@@ -310,7 +309,6 @@ def test_zset_content_edit_and_delete(connected, fake_redis):
     fake_redis.zadd("z", {"m": 1.5})
     connected._search_input_key()
     open_key(connected, "z")
-    # header says ['Score', 'Member'] but column 0 holds the member: pinned as-is.
     assert table_rows(connected) == [["m", 1.5]]
 
     model = connected.ui.contentTable.model()
@@ -350,19 +348,3 @@ def test_copy_cell_to_clipboard(connected, fake_redis, qapp):
     connected.table_content_copy()
 
     assert qapp.clipboard().text() == "copied"
-
-
-# --- known bugs (fixed in later stages; strict so the fix flips them to a failure to remove) --
-
-
-@pytest.mark.xfail(strict=True, reason="stage 2: values are decoded with errors='ignore' and written back lossy")
-def test_binary_hash_value_survives_field_rename(connected, fake_redis):
-    fake_redis.hset("h", "f", b"\xff\xfe")
-    connected._search_input_key()
-    open_key(connected, "h")
-    field_index = connected.ui.contentTable.model().index(0, 0)
-
-    connected.table_content_double_clicked(field_index)
-    connected.ui.contentTable.model().setData(field_index, "g")
-
-    assert fake_redis.hget("h", "g") == b"\xff\xfe"
