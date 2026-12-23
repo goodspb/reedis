@@ -1,3 +1,4 @@
+import pytest
 import redis
 
 from core import redis_handler
@@ -36,76 +37,76 @@ def test_get_keys_paginates_until_cursor_zero(fake_redis):
     assert len(set(seen)) == 250
 
 
-def test_get_redis_connection_success(monkeypatch, fake_redis):
-    captured = {}
+class _Client:
+    """Minimal redis client double recording ping/close calls."""
 
-    def fake_ctor(**kwargs):
-        captured.update(kwargs)
-        return fake_redis
+    def __init__(self, ping_error: Exception | None = None, **kwargs):
+        self.kwargs = kwargs
+        self.ping_error = ping_error
+        self.closed = False
 
-    monkeypatch.setattr(redis_handler.redis, "Redis", fake_ctor)
+    def ping(self):
+        if self.ping_error:
+            raise self.ping_error
+        return True
 
-    ok, r = redis_handler.get_redis_connection(make_connection(host="h", port=7000, password=""))
-
-    assert (ok, r) == (True, fake_redis)
-    assert captured["host"] == "h"
-    assert captured["port"] == 7000
-    assert captured["password"] is None  # empty string must not be sent as AUTH
-
-
-def test_get_redis_connection_unreachable(monkeypatch):
-    class Unreachable:
-        def __init__(self, **kwargs):
-            pass
-
-        def ping(self):
-            raise redis.ConnectionError("refused")
-
-    monkeypatch.setattr(redis_handler.redis, "Redis", Unreachable)
-
-    assert redis_handler.get_redis_connection(make_connection()) == (False, None)
-
-
-def test_get_redis_connection_other_redis_error(monkeypatch):
-    class AuthFails:
-        def __init__(self, **kwargs):
-            pass
-
-        def ping(self):
-            raise redis.AuthenticationError("bad password")
-
-    monkeypatch.setattr(redis_handler.redis, "Redis", AuthFails)
-
-    assert redis_handler.get_redis_connection(make_connection()) == (False, None)
-
-
-def test_cluster_flag_uses_redis_cluster(monkeypatch, fake_redis):
-    monkeypatch.setattr(redis_handler, "RedisCluster", lambda **kw: fake_redis)
-    ok, r = redis_handler.get_redis_connection(make_connection(cluster=True))
-    assert ok and r is fake_redis
+    def close(self):
+        self.closed = True
 
 
 class _FakeTunnel:
     instances: list[_FakeTunnel] = []
+    start_error: Exception | None = None
 
     def __init__(self, ssh_address, **kwargs):
         self.ssh_address = ssh_address
         self.kwargs = kwargs
         self.local_bind_host = "127.0.0.1"
         self.local_bind_port = 50000
+        self.daemon_forward_servers = False
+        self.daemon_transport = False
+        self.started = False
+        self.stopped = False
         _FakeTunnel.instances.append(self)
 
     def start(self):
-        pass
+        if self.start_error:
+            raise self.start_error
+        self.started = True
+
+    def stop(self, force=False):
+        self.stopped = True
 
 
-def test_ssh_connection_redirects_through_local_tunnel(monkeypatch, fake_redis):
+@pytest.fixture
+def tunnel_cls(monkeypatch):
     _FakeTunnel.instances.clear()
-    captured = {}
+    _FakeTunnel.start_error = None
     monkeypatch.setattr(redis_handler.sshtunnel, "SSHTunnelForwarder", _FakeTunnel)
-    monkeypatch.setattr(redis_handler.redis, "Redis", lambda **kw: captured.update(kw) or fake_redis)
+    return _FakeTunnel
 
-    conn = make_connection(
+
+@pytest.fixture
+def clients(monkeypatch):
+    """Patch redis.Redis; set clients.ping_error to make the next client fail its ping."""
+    created: list[_Client] = []
+
+    class Factory:
+        ping_error: Exception | None = None
+
+        def __call__(self, **kwargs):
+            client = _Client(ping_error=self.ping_error, **kwargs)
+            created.append(client)
+            return client
+
+    factory = Factory()
+    factory.created = created
+    monkeypatch.setattr(redis_handler.redis, "Redis", factory)
+    return factory
+
+
+def _ssh_connection(**overrides):
+    fields = dict(
         host="10.0.0.5",
         port=6379,
         ssh=True,
@@ -116,29 +117,40 @@ def test_ssh_connection_redirects_through_local_tunnel(monkeypatch, fake_redis):
         ssh_private_key="",
         ssh_passphrase="",
     )
-    ok, _ = redis_handler.get_redis_connection(conn)
-
-    tunnel = _FakeTunnel.instances[0]
-    assert ok
-    assert tunnel.ssh_address == ("bastion", 22)
-    assert tunnel.kwargs["remote_bind_address"] == ("10.0.0.5", 6379)
-    assert tunnel.kwargs["ssh_pkey"] is None
-    assert (captured["host"], captured["port"]) == ("127.0.0.1", 50000)
+    return make_connection(**(fields | overrides))
 
 
-def test_ssh_tunnel_failure_returns_false(monkeypatch):
-    class Broken(_FakeTunnel):
-        def start(self):
-            raise redis_handler.sshtunnel.BaseSSHTunnelForwarderError("no route")
-
-    monkeypatch.setattr(redis_handler.sshtunnel, "SSHTunnelForwarder", Broken)
-    conn = make_connection(ssh=True, ssh_host="bastion", ssh_port="22")
-
-    assert redis_handler.get_redis_connection(conn) == (False, None)
+# --- opening ----------------------------------------------------------------------------------
 
 
-def test_sentinel_uses_master_for(monkeypatch, fake_redis):
+def test_open_session_success(clients):
+    session = redis_handler.open_redis_session(make_connection(host="h", port=7000, password=""))
+
+    client = clients.created[0]
+    assert session.client is client
+    assert session.tunnel is None
+    assert (client.kwargs["host"], client.kwargs["port"]) == ("h", 7000)
+    assert client.kwargs["password"] is None  # empty string must not be sent as AUTH
+
+
+@pytest.mark.parametrize("error", [redis.ConnectionError("refused"), redis.AuthenticationError("bad password")])
+def test_open_session_ping_failure_returns_none_and_closes_client(clients, error):
+    clients.ping_error = error
+
+    assert redis_handler.open_redis_session(make_connection()) is None
+    assert clients.created[0].closed
+
+
+def test_cluster_flag_uses_redis_cluster(monkeypatch):
+    client = _Client()
+    monkeypatch.setattr(redis_handler, "RedisCluster", lambda **kw: client)
+    session = redis_handler.open_redis_session(make_connection(cluster=True))
+    assert session.client is client
+
+
+def test_sentinel_uses_master_for(monkeypatch):
     calls = {}
+    client = _Client()
 
     class FakeSentinel:
         def __init__(self, nodes):
@@ -146,17 +158,95 @@ def test_sentinel_uses_master_for(monkeypatch, fake_redis):
 
         def master_for(self, name, password=None):
             calls["master"] = (name, password)
-            return fake_redis
+            return client
 
     monkeypatch.setattr(redis_handler, "Sentinel", FakeSentinel)
     conn = make_connection(
         host="s1", port=26379, sentinel=True, sentinel_master_group_name="mymaster", sentinel_redis_node_password="pw"
     )
 
-    ok, r = redis_handler.get_redis_connection(conn)
+    session = redis_handler.open_redis_session(conn)
 
-    assert ok and r is fake_redis
+    assert session.client is client
     assert calls == {"nodes": [("s1", 26379)], "master": ("mymaster", "pw")}
+
+
+# --- SSH tunnel -------------------------------------------------------------------------------
+
+
+def test_ssh_session_redirects_through_local_tunnel(tunnel_cls, clients):
+    session = redis_handler.open_redis_session(_ssh_connection())
+
+    tunnel = tunnel_cls.instances[0]
+    assert session.tunnel is tunnel
+    assert tunnel.ssh_address == ("bastion", 22)
+    assert tunnel.kwargs["remote_bind_address"] == ("10.0.0.5", 6379)
+    assert tunnel.kwargs["ssh_pkey"] is None
+    client = clients.created[0]
+    assert (client.kwargs["host"], client.kwargs["port"]) == ("127.0.0.1", 50000)
+
+
+def test_ssh_tunnel_threads_are_daemons(tunnel_cls, clients):
+    """Non-daemon tunnel threads keep the process alive after the window closes."""
+    redis_handler.open_redis_session(_ssh_connection())
+
+    tunnel = tunnel_cls.instances[0]
+    assert tunnel.daemon_forward_servers is True
+    assert tunnel.daemon_transport is True
+
+
+def test_ssh_tunnel_start_failure_returns_none(tunnel_cls, clients):
+    tunnel_cls.start_error = redis_handler.sshtunnel.BaseSSHTunnelForwarderError("no route")
+
+    assert redis_handler.open_redis_session(_ssh_connection()) is None
+    assert clients.created == []
+
+
+def test_ssh_tunnel_stopped_when_redis_ping_fails(tunnel_cls, clients):
+    """Regression: the tunnel used to leak when it came up but Redis was unreachable."""
+    clients.ping_error = redis.ConnectionError("refused")
+
+    assert redis_handler.open_redis_session(_ssh_connection()) is None
+    assert tunnel_cls.instances[0].stopped
+    assert clients.created[0].closed
+
+
+# --- closing ----------------------------------------------------------------------------------
+
+
+def test_close_releases_client_and_tunnel(tunnel_cls, clients):
+    session = redis_handler.open_redis_session(_ssh_connection())
+
+    session.close()
+
+    assert clients.created[0].closed
+    assert tunnel_cls.instances[0].stopped
+    assert session.closed
+
+
+def test_close_is_idempotent():
+    client = _Client()
+    session = redis_handler.RedisSession(client=client)
+    session.close()
+    client.closed = False
+
+    session.close()
+
+    assert client.closed is False
+
+
+def test_close_stops_tunnel_even_if_client_close_fails():
+    class ExplodingClient(_Client):
+        def close(self):
+            raise redis.ConnectionError("already gone")
+
+    tunnel = _FakeTunnel(("bastion", 22))
+    session = redis_handler.RedisSession(client=ExplodingClient(), tunnel=tunnel)
+
+    session.close()
+
+    assert tunnel.stopped
+    assert session.closed
 
 
 def test_sshtunnel_loads_private_keys_with_installed_paramiko(tmp_path):
@@ -168,3 +258,29 @@ def test_sshtunnel_loads_private_keys_with_installed_paramiko(tmp_path):
     keys = redis_handler.sshtunnel.SSHTunnelForwarder.get_keys(allow_agent=False, host_pkey_directories=[str(tmp_path)])
 
     assert [type(k) for k in keys] == [paramiko.RSAKey]
+
+
+def test_unexpected_error_is_raised_after_cleanup(tunnel_cls, clients):
+    """Bugs must surface, but never at the cost of leaking the tunnel."""
+    clients.ping_error = ValueError("bug")
+
+    with pytest.raises(ValueError, match="bug"):
+        redis_handler.open_redis_session(_ssh_connection())
+
+    assert tunnel_cls.instances[0].stopped
+    assert clients.created[0].closed
+
+
+def test_close_survives_tunnel_stop_failure(caplog):
+    class StuckTunnel(_FakeTunnel):
+        def stop(self, force=False):
+            raise OSError("socket already closed")
+
+    client = _Client()
+    session = redis_handler.RedisSession(client=client, tunnel=StuckTunnel(("bastion", 22)))
+
+    session.close()
+
+    assert client.closed
+    assert session.closed
+    assert "ssh tunnel" in caplog.text

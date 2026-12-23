@@ -8,7 +8,7 @@ from redis import Redis
 from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
 from core.database_handler import delete_connection, get_connection, get_connections
 from core.redis_data_handler.redis_data_handler_factory import RedisDataHandlerFactory
-from core.redis_handler import get_dbs, get_keys, get_redis_connection
+from core.redis_handler import RedisSession, get_dbs, get_keys, open_redis_session
 from dialog.add_key_dialog import AddKeyDialog
 from dialog.add_member_dialog import AddMemberDialog
 from dialog.add_or_edit_connection_dialog import AddOrEditConnectionDialog
@@ -86,7 +86,11 @@ class MainWindow(QMainWindow):
         self.key_editing_old = None
         self.table_content_editing_old = None
         self.connected_redis = None
-        self.connected_redis_dict = {}
+        # connection id -> open session; every session here must be closed exactly once.
+        self.sessions: dict[int, RedisSession] = {}
+        if app is not None:
+            # Cmd+Q / app.quit() can end the event loop without a closeEvent.
+            app.aboutToQuit.connect(self.close_all_sessions)
         self.shown_redis_key = None
 
     def contact_menu_clicked(self):
@@ -101,15 +105,32 @@ class MainWindow(QMainWindow):
             key = connection.name if connection.name else f"{connection.host}:{connection.port}"
             self.ui.connectionList.addItem(key, connection.id)
 
+    def _current_redis(self) -> Redis | None:
+        session = self.sessions.get(self.connected_redis)
+        return session.client if session else None
+
+    def _close_session(self, connection_id) -> None:
+        session = self.sessions.pop(connection_id, None)
+        if session is not None:
+            session.close()
+
+    def close_all_sessions(self) -> None:
+        for connection_id in list(self.sessions):
+            self._close_session(connection_id)
+        self.connected_redis = None
+
+    def closeEvent(self, event):
+        self.close_all_sessions()
+        super().closeEvent(event)
+
     def connection_changed(self, index):
         print(f"connection changed: {index}")
         clicked_index = self.ui.connectionList.itemData(index)
-        if not self.connected_redis_dict.get(clicked_index):
+        if clicked_index not in self.sessions:
             self._clear_connection_info()
             return
         self.connected_redis = clicked_index
-        r = self.connected_redis_dict[self.connected_redis]
-        self._load_connection_info(r)
+        self._load_connection_info(self._current_redis())
 
     def connect_button_clicked(self, s):
         print("connect_button_clicked", s)
@@ -120,7 +141,7 @@ class MainWindow(QMainWindow):
 
         if self.ui.connectButton.text() == DISCONNECT_BTN:
             self.connected_redis = None
-            del self.connected_redis_dict[current_data]
+            self._close_session(current_data)
             self._clear_connection_info()
             return
 
@@ -129,8 +150,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Error", "Can not connect to redis.", QMessageBox.StandardButton.Ok)
             return
 
-        res, r = get_redis_connection(current_connection)
-        if not res:
+        session = open_redis_session(current_connection)
+        if session is None:
             QMessageBox.warning(self, "Error", "Can not connect to redis.", QMessageBox.StandardButton.Ok)
             return
 
@@ -138,9 +159,9 @@ class MainWindow(QMainWindow):
         self.ui.connectionList.setItemText(current_index, current_text + CONNECTED_LABEL)
 
         self.connected_redis = current_data
-        self.connected_redis_dict[current_data] = r
+        self.sessions[current_data] = session
 
-        self._load_connection_info(r)
+        self._load_connection_info(session.client)
 
     def _load_connection_info(self, r):
         self.ui.connectButton.setText(DISCONNECT_BTN)
@@ -175,7 +196,7 @@ class MainWindow(QMainWindow):
     def info_search_text_changed(self):
         if not self.connected_redis:
             return
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         self._show_info(r)
 
     def _show_info(self, r: Redis):
@@ -226,7 +247,7 @@ class MainWindow(QMainWindow):
     def db_list_selected(self, index):
         if not self.connected_redis:
             return
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         dbs = get_dbs(r)
         print(f"db_list_selected index: {index}, dbs: {dbs}")
         if index >= int(dbs):
@@ -243,7 +264,7 @@ class MainWindow(QMainWindow):
             model.removeRows(0, model.rowCount())
             self.key_list_cursor = 0
             self.ui.loadMoreKeyButton.setDisabled(False)
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         search_input = self.ui.searchInput.text()
         print(f"_search_input_key, key_list_cursor:{self.key_list_cursor} search_input: {search_input}")
         if self.key_list_cursor == -1:
@@ -266,7 +287,7 @@ class MainWindow(QMainWindow):
             return
         k = index.data()
         print(f"key_click key: {k}")
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         key_type = r.type(k)
         print(f"key_click type: {key_type}")
         key_type_str = key_type.decode("utf-8", errors="ignore")
@@ -282,7 +303,7 @@ class MainWindow(QMainWindow):
         print(f"key_edited: {index}")
         if self.key_editing_old is None:
             return
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         if not r:
             return
         # rename
@@ -300,7 +321,7 @@ class MainWindow(QMainWindow):
         current_index = self.ui.keyList.currentIndex()
         current_data = self.ui.keyList.model().data(current_index)
         print(f"key_delete: {current_index}, {current_data}")
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         if not r:
             return
         r.delete(current_data)
@@ -332,14 +353,14 @@ class MainWindow(QMainWindow):
         redis_data_handler.update_content(key, count=count, scan_search_keyword=scan_search_keyword)
 
     def load_more_content_clicked(self):
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         redis_key = self.shown_redis_key
         if not r or not redis_key:
             return
         self._update_content(r, redis_key["key"], redis_key["type"], False)
 
     def save_content_clicked(self):
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         redis_key = self.shown_redis_key
         if not r or not redis_key:
             return
@@ -366,7 +387,7 @@ class MainWindow(QMainWindow):
                 r.persist(redis_key["key"])
 
     def refresh_content_clicked(self):
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         redis_key = self.shown_redis_key
         if not r or not redis_key:
             return
@@ -378,7 +399,7 @@ class MainWindow(QMainWindow):
     def add_or_edit_key_clicked(self):
         if not self.connected_redis:
             return
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         add_key_dialog = AddKeyDialog(r, parent=self)
         add_key_dialog.exec()
 
@@ -386,7 +407,7 @@ class MainWindow(QMainWindow):
         self._search_input_key()
 
     def add_member_clicked(self):
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         redis_key = self.shown_redis_key
         if not r or not redis_key:
             return
@@ -414,7 +435,7 @@ class MainWindow(QMainWindow):
         current_index: QModelIndex = self.ui.contentTable.currentIndex()
         current_data = self.ui.contentTable.model().data(current_index)
         print(f"table_content_delete current index: {current_index.row()}, current data: {current_data}")
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         redis_key = self.shown_redis_key
         if not r or not redis_key:
             return
@@ -442,7 +463,7 @@ class MainWindow(QMainWindow):
         print(f"key_edited, row:{index.row()}, column: {index.column()}, data:{index.data()}")
         if self.table_content_editing_old is None:
             return
-        r = self.connected_redis_dict[self.connected_redis]
+        r = self._current_redis()
         redis_key = self.shown_redis_key
         if not r or not redis_key:
             return

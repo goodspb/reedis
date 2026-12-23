@@ -7,7 +7,8 @@ import pytest
 from PySide6.QtCore import Qt
 
 from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
-from tests.conftest import FAKE_DB_COUNT, key_list, open_key, table_rows
+from core import database_handler as dbh
+from tests.conftest import FAKE_DB_COUNT, key_list, make_connection, open_key, table_rows
 from window import main_window as mw
 
 STACK_INFO, STACK_STRING, STACK_TABLE = 0, 1, 2
@@ -45,11 +46,77 @@ def test_disconnect_clears_state(connected):
     assert ui.connectionList.itemText(0) == "local"
     assert ui.dbList.count() == 0
     assert connected.connected_redis is None
-    assert connected.connected_redis_dict == {}
+    assert connected.sessions == {}
+
+
+def select_connection(w, index: int):
+    """Pick a connection like a user does: setCurrentIndex alone does not emit `activated`."""
+    w.ui.connectionList.setCurrentIndex(index)
+    w.ui.connectionList.activated.emit(index)
+
+
+def test_disconnect_closes_session(connected, opened_sessions):
+    connected.connect_button_clicked(False)
+
+    assert opened_sessions[0].closed
+
+
+def test_reconnect_opens_fresh_session(connected, opened_sessions):
+    connected.connect_button_clicked(False)
+    connected.connect_button_clicked(False)
+
+    assert len(opened_sessions) == 2
+    assert opened_sessions[0].closed
+    assert not opened_sessions[1].closed
+    assert connected.ui.connectButton.text() == DISCONNECT_BTN
+
+
+def test_closing_window_closes_all_sessions(qtbot, db, opened_sessions):
+    for name in ("a", "b"):
+        dbh.add_or_edit_connections(make_connection(name=name), create=True)
+    w = mw.MainWindow()
+    qtbot.addWidget(w)
+    for index in range(2):
+        select_connection(w, index)
+        w.connect_button_clicked(False)
+
+    w.close()
+
+    assert len(opened_sessions) == 2
+    assert all(s.closed for s in opened_sessions)
+    assert w.sessions == {}
+
+
+def test_app_quit_closes_all_sessions(qtbot, qapp, db, opened_sessions):
+    """Cmd+Q / app.quit() may bypass closeEvent; aboutToQuit must still release everything."""
+    dbh.add_or_edit_connections(make_connection(name="a"), create=True)
+    w = mw.MainWindow(app=qapp)
+    qtbot.addWidget(w)
+    w.connect_button_clicked(False)
+
+    qapp.aboutToQuit.emit()
+
+    assert opened_sessions[0].closed
+    assert w.sessions == {}
+
+
+def test_disconnect_one_keeps_other_open(qtbot, db, opened_sessions):
+    for name in ("a", "b"):
+        dbh.add_or_edit_connections(make_connection(name=name), create=True)
+    w = mw.MainWindow()
+    qtbot.addWidget(w)
+    for index in range(2):
+        select_connection(w, index)
+        w.connect_button_clicked(False)
+
+    select_connection(w, 0)
+    w.connect_button_clicked(False)
+
+    assert [s.closed for s in opened_sessions] == [True, False]
 
 
 def test_connect_failure_shows_warning(window, monkeypatch):
-    monkeypatch.setattr(mw, "get_redis_connection", lambda conn: (False, None))
+    monkeypatch.setattr(mw, "open_redis_session", lambda conn: None)
     warnings = []
     monkeypatch.setattr(mw.QMessageBox, "warning", lambda *a, **k: warnings.append(a))
 

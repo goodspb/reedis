@@ -10,6 +10,7 @@ import fakeredis  # noqa: E402
 import pytest  # noqa: E402
 
 from core import database_handler  # noqa: E402
+from core.redis_handler import RedisSession  # noqa: E402
 from window import main_window as mw  # noqa: E402
 
 FAKE_DB_COUNT = 16
@@ -43,9 +44,22 @@ def make_connection(**overrides) -> database_handler.Connection:
 
 
 @pytest.fixture
-def window(qtbot, db, fake_redis, monkeypatch):
+def opened_sessions(fake_redis, monkeypatch) -> list[RedisSession]:
+    """Every RedisSession the window opens (all share one fake server)."""
+    sessions: list[RedisSession] = []
+
+    def fake_open(connection):
+        session = RedisSession(client=fake_redis)
+        sessions.append(session)
+        return session
+
+    monkeypatch.setattr(mw, "open_redis_session", fake_open)
+    return sessions
+
+
+@pytest.fixture
+def window(qtbot, db, opened_sessions):
     database_handler.add_or_edit_connections(make_connection(name="local"), create=True)
-    monkeypatch.setattr(mw, "get_redis_connection", lambda conn: (True, fake_redis))
     w = mw.MainWindow()
     qtbot.addWidget(w)
     return w

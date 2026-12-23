@@ -1,66 +1,115 @@
+import logging
+from dataclasses import dataclass, field
+
 import redis
 import sshtunnel
 from redis.cluster import RedisCluster
+from redis.exceptions import RedisClusterException
 from redis.sentinel import Sentinel
 
 from core.database_handler import Connection
 
+logger = logging.getLogger(__name__)
 
-def get_redis_connection(connection: Connection):
-    redis_host = connection.host
-    redis_port = connection.port
-    if connection.ssh:
-        try:
-            server = sshtunnel.SSHTunnelForwarder(
-                (connection.ssh_host, int(connection.ssh_port)),
-                ssh_username=connection.ssh_username,
-                ssh_password=connection.ssh_password,
-                ssh_pkey=connection.ssh_private_key if connection.ssh_private_key else None,
-                ssh_private_key_password=connection.ssh_passphrase if connection.ssh_passphrase else None,
-                remote_bind_address=(connection.host, int(connection.port)),
-            )
-            server.start()
-            print(f"get_redis_connection sshtunnel: {server}")
-            redis_host = server.local_bind_host
-            redis_port = server.local_bind_port
-        except sshtunnel.BaseSSHTunnelForwarderError as e:
-            print(f"get_redis_connection sshtunnel error: {e}")
-            return False, None
-    if connection.sentinel:
-        sentinel = Sentinel([(redis_host, redis_port)])
-        r = sentinel.master_for(connection.sentinel_master_group_name, password=connection.sentinel_redis_node_password)
-    elif connection.cluster:
-        r = RedisCluster(
-            host=redis_host,
-            port=redis_port,
-            db=0,
-            password=connection.password if connection.password else None,
-            ssl=connection.ssl,
-            ssl_keyfile=connection.ssl_private_key if connection.ssl_private_key else None,
-            ssl_certfile=connection.ssl_public_key if connection.ssl_public_key else None,
-            ssl_ca_path=connection.ssl_authority if connection.ssl_authority else None,
-        )
-    else:
-        r = redis.Redis(
-            host=redis_host,
-            port=redis_port,
-            db=0,
-            password=connection.password if connection.password else None,
-            ssl=connection.ssl,
-            ssl_keyfile=connection.ssl_private_key if connection.ssl_private_key else None,
-            ssl_certfile=connection.ssl_public_key if connection.ssl_public_key else None,
-            ssl_ca_path=connection.ssl_authority if connection.ssl_authority else None,
-        )
+# Failures that mean "could not connect" (reported to the user) rather than a bug.
+CONNECT_ERRORS = (redis.RedisError, RedisClusterException, OSError)
+
+
+@dataclass
+class RedisSession:
+    """An open Redis client plus the SSH tunnel it runs through, released together by close()."""
+
+    client: redis.Redis
+    tunnel: sshtunnel.SSHTunnelForwarder | None = None
+    _closed: bool = field(default=False, init=False, repr=False)
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def close(self) -> None:
+        """Release the client's connections, then the tunnel. Safe to call more than once."""
+        if self._closed:
+            return
+        self._closed = True
+        _close_client(self.client)
+        if self.tunnel is not None:
+            _stop_tunnel(self.tunnel)
+
+
+def _close_client(client) -> None:
     try:
-        r.ping()
-        return True, r
-    except redis.ConnectionError as e:
-        print(f"get_redis_connection ConnectionError: {redis_host}:{redis_port}")
-        print(f"get_redis_connection ConnectionError: {e}")
-        return False, None
-    except redis.RedisError:
-        print(f"get_redis_connection RedisError: {redis_host}:{redis_port}")
-        return False, None
+        client.close()
+    except Exception:
+        logger.warning("error while closing redis client", exc_info=True)
+
+
+def _stop_tunnel(tunnel: sshtunnel.SSHTunnelForwarder) -> None:
+    try:
+        tunnel.stop()
+    except Exception:
+        logger.warning("error while stopping ssh tunnel", exc_info=True)
+
+
+def _start_tunnel(connection: Connection) -> sshtunnel.SSHTunnelForwarder:
+    tunnel = sshtunnel.SSHTunnelForwarder(
+        (connection.ssh_host, int(connection.ssh_port)),
+        ssh_username=connection.ssh_username,
+        ssh_password=connection.ssh_password,
+        ssh_pkey=connection.ssh_private_key or None,
+        ssh_private_key_password=connection.ssh_passphrase or None,
+        remote_bind_address=(connection.host, int(connection.port)),
+    )
+    # Non-daemon threads would keep the process alive if the tunnel is ever left running.
+    tunnel.daemon_forward_servers = True
+    tunnel.daemon_transport = True
+    tunnel.start()
+    return tunnel
+
+
+def _create_client(connection: Connection, host: str, port: int):
+    if connection.sentinel:
+        sentinel = Sentinel([(host, port)])
+        return sentinel.master_for(
+            connection.sentinel_master_group_name, password=connection.sentinel_redis_node_password
+        )
+    client_cls = RedisCluster if connection.cluster else redis.Redis
+    return client_cls(
+        host=host,
+        port=port,
+        db=0,
+        password=connection.password or None,
+        ssl=connection.ssl,
+        ssl_keyfile=connection.ssl_private_key or None,
+        ssl_certfile=connection.ssl_public_key or None,
+        ssl_ca_path=connection.ssl_authority or None,
+    )
+
+
+def open_redis_session(connection: Connection) -> RedisSession | None:
+    """Connect (through an SSH tunnel if configured) and ping. Returns None if Redis is unreachable.
+
+    Anything opened along the way is released again on failure.
+    """
+    tunnel = None
+    client = None
+    host, port = connection.host, connection.port
+    try:
+        if connection.ssh:
+            tunnel = _start_tunnel(connection)
+            host, port = tunnel.local_bind_host, tunnel.local_bind_port
+        client = _create_client(connection, host, port)
+        client.ping()
+        return RedisSession(client=client, tunnel=tunnel)
+    except BaseException as error:
+        if client is not None:
+            _close_client(client)
+        if tunnel is not None:
+            _stop_tunnel(tunnel)
+        if isinstance(error, (sshtunnel.BaseSSHTunnelForwarderError, *CONNECT_ERRORS)):
+            logger.warning("cannot connect to redis %s:%s: %s", host, port, error)
+            return None
+        raise
 
 
 def get_dbs(r):
