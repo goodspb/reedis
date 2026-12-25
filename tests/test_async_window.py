@@ -115,6 +115,22 @@ def test_slow_earlier_key_click_does_not_overwrite_later_one(async_window, qtbot
     assert async_window.ui.contentStrEdit.toPlainText() == "FAST"
 
 
+def test_content_arriving_after_a_db_switch_is_dropped(async_window, qtbot, gate, fake_redis, monkeypatch):
+    fake_redis.set("k", "db0 value")
+    _connect(async_window, qtbot, gate)
+    qtbot.waitUntil(lambda: key_list(async_window) == ["k"], timeout=TIMEOUT_MS)
+    release = threading.Event()
+    monkeypatch.setattr(content_panel, "load_content", _gated(release, content_loader.load_content))
+
+    open_key(async_window, "k")
+    async_window.ui.dbList.activated.emit(1)
+    release.set()
+    qtbot.waitUntil(async_window.workspace.tasks.is_idle, timeout=TIMEOUT_MS)
+
+    assert async_window.content.shown_key is None  # else Save would write db 0's value into db 1
+    assert async_window.ui.contentStrEdit.toPlainText() == ""
+
+
 def test_content_load_error_is_reported(async_window, qtbot, gate, fake_redis, monkeypatch):
     fake_redis.set("k", "v")
     _connect(async_window, qtbot, gate)

@@ -17,7 +17,7 @@ from dialog.add_member_dialog import AddMemberDialog
 from ui.ui_main import Ui_MainWindow
 from window import feedback
 from window.content_view import append_page, clear_table
-from window.workspace import CHANNEL_CONTENT, STACK_STRING, STACK_TABLE, Workspace
+from window.workspace import CHANNEL_CONTENT, STACK_INFO, STACK_STRING, STACK_TABLE, Workspace
 
 NO_EXPIRY = "-1"
 SAVED_MESSAGE, SAVED_MESSAGE_MS = "Saved", 3000
@@ -103,9 +103,16 @@ class ContentPanel(QObject):
             self.load(self.shown_key["key"], self.shown_key["type"], from_start=False)
 
     def clear(self) -> None:
+        """Close the open key: once another server or db is shown, saving it would write there."""
         self._ws.tasks.cancel(CHANNEL_CONTENT)
-        model = self._ui.contentTable.model()
-        model.removeRows(0, model.rowCount())
+        self.shown_key = None
+        self._editing_row = None
+        self._cursor = 0
+        self._ui.typeShowInput.clear()
+        self._ui.ttlShowEditInput.clear()
+        self._ui.contentStrEdit.clear()
+        clear_table(self._ui.contentTable.model())
+        self._ui.stackedContents.setCurrentIndex(STACK_INFO)
 
     def _on_loaded(self, from_start: bool, loaded: LoadedContent) -> None:
         feedback.set_status(self._window)

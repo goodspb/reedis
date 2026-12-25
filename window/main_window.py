@@ -1,7 +1,8 @@
 """The main window: builds the UI and wires its panels together.
 
 Each panel owns one area of the window; they share state through a Workspace and talk through Qt signals:
-connections --db_changed--> keys --key_selected--> content, and connections --cleared--> keys, content.
+connections --db_changed--> keys (reload), content (close the open key); keys --key_selected--> content;
+connections --cleared--> keys, content.
 """
 
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
@@ -40,6 +41,7 @@ class MainWindow(QMainWindow):
 
         self.connections.db_changed.connect(self._apply_read_only)
         self.connections.cleared.connect(self._apply_read_only)
+        self.connections.db_changed.connect(self.content.clear)
         self.connections.db_changed.connect(self.keys.refresh)
         self.connections.cleared.connect(self.keys.clear)
         self.connections.cleared.connect(self.content.clear)

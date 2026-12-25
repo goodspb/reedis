@@ -19,7 +19,7 @@ CONNECT_FAILED = "Can not connect to redis."
 
 
 class ConnectionPanel(QObject):
-    # workspace.connection_id / workspace.db changed: the key list must reload.
+    # workspace.connection_id / workspace.db changed: reload the key list, close the open key.
     db_changed = Signal()
     # No server is shown any more: keys and content must be cleared.
     cleared = Signal()
@@ -91,6 +91,7 @@ class ConnectionPanel(QObject):
     def connection_changed(self, index: int) -> None:
         connection_id = self._ui.connectionList.itemData(index)
         if connection_id not in self._ws.sessions:
+            self._ws.connection_id = None  # else writes would still reach the previous server
             self._clear()
             return
         self._ws.connection_id = connection_id
