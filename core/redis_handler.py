@@ -12,6 +12,7 @@ from redis.exceptions import RedisClusterException
 from redis.sentinel import Sentinel
 
 from core.database_handler import Connection
+from core.read_only import ReadOnlyRedis, ReadOnlyRedisCluster
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ class RedisSession:
     client: redis.Redis
     tunnel: sshtunnel.SSHTunnelForwarder | None = None
     client_factory: ClientFactory | None = None  # builds a client bound to a given db
+    read_only: bool = False  # the clients refuse writes (core/read_only.py)
     _db_clients: dict[int, redis.Redis] = field(default_factory=dict, init=False, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
@@ -151,6 +153,7 @@ def _start_tunnel(connection: Connection) -> sshtunnel.SSHTunnelForwarder:
 
 def _create_client(connection: Connection, host: str, port: int) -> tuple[redis.Redis, ClientFactory | None]:
     """The db 0 client and a factory for clients bound to other dbs (None: cluster has only db 0)."""
+    redis_class = ReadOnlyRedis if connection.readonly else redis.Redis
     timeouts = {"socket_connect_timeout": CONNECT_TIMEOUT_SECONDS, "socket_timeout": COMMAND_TIMEOUT_SECONDS}
     if connection.sentinel:
         sentinel = Sentinel([(host, port)], sentinel_kwargs=timeouts)
@@ -158,6 +161,7 @@ def _create_client(connection: Connection, host: str, port: int) -> tuple[redis.
         def master(db: int) -> redis.Redis:
             return sentinel.master_for(
                 connection.sentinel_master_group_name,
+                redis_class=redis_class,
                 password=connection.sentinel_redis_node_password,
                 db=db,
                 **timeouts,
@@ -174,8 +178,9 @@ def _create_client(connection: Connection, host: str, port: int) -> tuple[redis.
             "ssl_ca_certs": connection.ssl_authority or None,
         }
     if connection.cluster:
-        return RedisCluster(**options), None  # no db argument: cluster mode only has db 0 and rejects it
-    return redis.Redis(db=0, **options), lambda db: redis.Redis(db=db, **options)
+        cluster_class = ReadOnlyRedisCluster if connection.readonly else RedisCluster
+        return cluster_class(**options), None  # no db argument: cluster mode only has db 0 and rejects it
+    return redis_class(db=0, **options), lambda db: redis_class(db=db, **options)
 
 
 def open_redis_session(connection: Connection) -> RedisSession:
@@ -193,7 +198,7 @@ def open_redis_session(connection: Connection) -> RedisSession:
             host, port = tunnel.local_bind_host, tunnel.local_bind_port
         client, factory = _create_client(connection, host, port)
         client.ping()
-        return RedisSession(client=client, tunnel=tunnel, client_factory=factory)
+        return RedisSession(client=client, tunnel=tunnel, client_factory=factory, read_only=bool(connection.readonly))
     except BaseException as error:
         if client is not None:
             _close_client(client)

@@ -4,7 +4,7 @@ from functools import partial
 
 from PySide6.QtCore import QModelIndex, QObject, QPersistentModelIndex, QPoint, Qt
 from PySide6.QtGui import QAction, QCursor, QGuiApplication, QStandardItemModel
-from PySide6.QtWidgets import QHeaderView, QMainWindow, QMenu
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QMainWindow, QMenu
 
 from common.raw_item import RAW_ROLE, cell_value
 from core.codec import to_display
@@ -52,6 +52,16 @@ class ContentPanel(QObject):
         model = QStandardItemModel()
         model.dataChanged.connect(self._edited)
         ui.contentTable.setModel(model)
+        self._edit_triggers = ui.contentTable.editTriggers()  # as designed, for writable connections
+
+    def set_read_only(self, read_only: bool) -> None:
+        self._ui.saveContentButton.setDisabled(read_only)
+        self._ui.addMemberButton.setDisabled(read_only)
+        self._ui.ttlShowEditInput.setReadOnly(read_only)
+        self._ui.contentTable.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers if read_only else self._edit_triggers
+        )
+        # The string editor follows in _show_string: whether it is editable also depends on the value.
 
     # --- loading ---------------------------------------------------------------------------
 
@@ -116,7 +126,7 @@ class ContentPanel(QObject):
         self._ui.sizeLabel.setText(f"Size: {value.size}")
         # setPlainText: setText would interpret values that look like HTML.
         self._ui.contentStrEdit.setPlainText(value.text)
-        self._ui.contentStrEdit.setReadOnly(not value.editable)
+        self._ui.contentStrEdit.setReadOnly(self._ws.read_only or not value.editable)
 
     def _show_page(self, page: Page, from_start: bool) -> None:
         self._ui.stackedContents.setCurrentIndex(STACK_TABLE)
@@ -164,7 +174,8 @@ class ContentPanel(QObject):
     def _menu(self, _point: QPoint) -> None:
         menu = QMenu()
         menu.addAction(QAction("copy", self, triggered=self.copy_current_cell))
-        menu.addAction(QAction("delete", self, triggered=self.delete_current_row))
+        if not self._ws.read_only:
+            menu.addAction(QAction("delete", self, triggered=self.delete_current_row))
         menu.exec(QCursor.pos())
 
     def copy_current_cell(self) -> None:

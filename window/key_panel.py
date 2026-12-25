@@ -4,7 +4,7 @@ from functools import partial
 
 from PySide6.QtCore import QModelIndex, QObject, QPersistentModelIndex, QPoint, Qt, Signal
 from PySide6.QtGui import QAction, QCursor, QStandardItemModel
-from PySide6.QtWidgets import QMainWindow, QMenu
+from PySide6.QtWidgets import QAbstractItemView, QMainWindow, QMenu
 
 from common.raw_item import RAW_ROLE, raw_item
 from core.codec import to_display
@@ -44,6 +44,13 @@ class KeyPanel(QObject):
         model = QStandardItemModel()
         model.dataChanged.connect(self._renamed)
         ui.keyList.setModel(model)
+        self._edit_triggers = ui.keyList.editTriggers()  # as designed, for writable connections
+
+    def set_read_only(self, read_only: bool) -> None:
+        self._ui.addKeyButton.setDisabled(read_only)
+        self._ui.keyList.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers if read_only else self._edit_triggers
+        )
 
     # --- listing ---------------------------------------------------------------------------
 
@@ -138,6 +145,8 @@ class KeyPanel(QObject):
             self._updating = False
 
     def _menu(self, _point: QPoint) -> None:
+        if self._ws.read_only:  # deleting is all the menu offers
+            return
         menu = QMenu()
         menu.addAction(QAction("delete", self, triggered=self.delete_current))
         menu.exec(QCursor.pos())

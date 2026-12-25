@@ -39,6 +39,8 @@ Integration tests need `redis-server` and `redis-cli` on PATH; without them, or 
   results (see the `QPersistentModelIndex` and `_updating` guards in the panels).
 - **Keys and values are bytes.** Keep keys as `bytes` end to end; decode only for display (`core/codec.py`).
 - **Unpickling is restricted.** Use `core/safe_pickle.py`; never call `pickle.loads` on Redis data.
+- **Read-only connections refuse unknown commands.** Reading with a new Redis command means adding it to
+  `READ_COMMANDS` in `core/read_only.py`; a new write control in the UI must follow `set_read_only`.
 - **Connect failures raise `ConnectError`** with a user-readable reason; expected errors are listed in
   `feedback.EXPECTED_ERRORS` and shown as warnings, not crashes.
 - **Release what you open.** A `RedisSession` owns the client and the optional SSH tunnel; close it.

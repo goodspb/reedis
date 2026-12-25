@@ -11,6 +11,7 @@ import pytest  # noqa: E402
 import redis.connection  # noqa: E402
 
 from core import database_handler, redis_handler  # noqa: E402
+from core.read_only import ReadOnlyMixin  # noqa: E402
 from core.redis_handler import RedisSession  # noqa: E402
 from window import main_window as mw  # noqa: E402
 from window.task_runner import TaskRunner  # noqa: E402
@@ -45,6 +46,10 @@ class FakeRedis(fakeredis.FakeRedis):
         return super().config_get(pattern, *args, **kwargs)
 
 
+class ReadOnlyFakeRedis(ReadOnlyMixin, FakeRedis):
+    """What a read-only connection gets in place of FakeRedis."""
+
+
 @pytest.fixture
 def db(tmp_path):
     session = database_handler.init_db(f"sqlite:///{tmp_path / 'reedis.db'}")
@@ -73,7 +78,14 @@ def opened_sessions(fake_redis, fake_server, monkeypatch) -> list[RedisSession]:
     sessions: list[RedisSession] = []
 
     def fake_open(connection):
-        session = RedisSession(client=fake_redis, client_factory=lambda db: FakeRedis(server=fake_server, db=db))
+        if connection.readonly:
+            session = RedisSession(
+                client=ReadOnlyFakeRedis(server=fake_server),
+                client_factory=lambda db: ReadOnlyFakeRedis(server=fake_server, db=db),
+                read_only=True,
+            )
+        else:
+            session = RedisSession(client=fake_redis, client_factory=lambda db: FakeRedis(server=fake_server, db=db))
         sessions.append(session)
         return session
 

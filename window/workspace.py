@@ -33,6 +33,12 @@ class Workspace:
         session = self.sessions.get(self.connection_id)
         return session.client_for_db(self.db) if session else None
 
+    @property
+    def read_only(self) -> bool:
+        """Whether the connection the panels show refuses writes."""
+        session = self.sessions.get(self.connection_id)
+        return session is not None and session.read_only
+
     def close_session(self, connection_id: int | None) -> None:
         self.servers.pop(connection_id, None)
         session = self.sessions.pop(connection_id, None)

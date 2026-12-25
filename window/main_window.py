@@ -4,7 +4,7 @@ Each panel owns one area of the window; they share state through a Workspace and
 connections --db_changed--> keys --key_selected--> content, and connections --cleared--> keys, content.
 """
 
-from PySide6.QtWidgets import QApplication, QMainWindow
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
 
 from dialog.contact_dialog import ContactDialog
 from ui.ui_main import Ui_MainWindow
@@ -33,6 +33,13 @@ class MainWindow(QMainWindow):
         self.keys = KeyPanel(self, self.ui, self.workspace)
         self.content = ContentPanel(self, self.ui, self.workspace)
 
+        # Permanent, on the right of the status bar, where messages do not cover it.
+        self.read_only_label = QLabel("Read-only", self)
+        self.statusBar().addPermanentWidget(self.read_only_label)
+        self._apply_read_only()
+
+        self.connections.db_changed.connect(self._apply_read_only)
+        self.connections.cleared.connect(self._apply_read_only)
         self.connections.db_changed.connect(self.keys.refresh)
         self.connections.cleared.connect(self.keys.clear)
         self.connections.cleared.connect(self.content.clear)
@@ -42,6 +49,13 @@ class MainWindow(QMainWindow):
         if app is not None:
             # Cmd+Q / app.quit() can end the event loop without a closeEvent.
             app.aboutToQuit.connect(self._on_app_quit)
+
+    def _apply_read_only(self) -> None:
+        """Offer writes only if the shown connection allows them (its client refuses them anyway)."""
+        read_only = self.workspace.read_only
+        self.read_only_label.setVisible(read_only)
+        self.keys.set_read_only(read_only)
+        self.content.set_read_only(read_only)
 
     def show_contact(self) -> None:
         ContactDialog(parent=self).exec()

@@ -7,7 +7,8 @@ from redis.crc import key_slot
 
 from core.codec import to_display
 from core.content_loader import load_content
-from core.key_writer import CrossSlotError, rename_key
+from core.key_writer import CrossSlotError, create_key, rename_key
+from core.read_only import ReadOnlyError
 from core.redis_data_handler.redis_data_handler import Page, StringValue
 from core.redis_data_handler.redis_data_handler_factory import get_handler
 from core.redis_handler import ConnectError, connect_and_describe, get_keys, open_redis_session
@@ -156,6 +157,30 @@ def test_other_dbs_are_separate(session, prefix):
         assert opened.client.get(key) is None
     finally:
         opened.client_for_db(1).delete(key)
+
+
+def test_read_only_session_reads_everything_and_writes_nothing(deployment, session, prefix):
+    _, conn = deployment
+    _, writable = session
+    types = ("string", "list", "hash", "set", "zset", "stream")
+    for key_type in types:
+        create_key(writable.client, f"{prefix}{key_type}", key_type)
+    conn.readonly = True
+
+    server = connect_and_describe(conn)
+    try:
+        r = server.session.client
+        assert server.info["redis_version"]
+        assert len(_all_keys(r, f"{prefix}*")) == len(types)
+        for key_type in types:
+            assert load_content(r, f"{prefix}{key_type}".encode(), view="Raw").key_type == key_type
+        with pytest.raises(ReadOnlyError):
+            r.delete(f"{prefix}string")
+        with pytest.raises(ReadOnlyError):
+            get_handler("list").delete_row(r, f"{prefix}list".encode(), 0, (b"New List",))
+    finally:
+        server.session.close()
+    assert len(_all_keys(writable.client, f"{prefix}*")) == len(types)
 
 
 def test_wrong_password_is_reported_with_the_reason(deployment):

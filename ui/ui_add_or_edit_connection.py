@@ -128,7 +128,6 @@ class Ui_AddOrEditConnectionDialog(object):
 
         self.readonlyCheckBox = QCheckBox(self.commonWedget)
         self.readonlyCheckBox.setObjectName(u"readonlyCheckBox")
-        self.readonlyCheckBox.setEnabled(False)
 
         self.horizontalLayout_3.addWidget(self.readonlyCheckBox)
 
@@ -424,6 +423,9 @@ class Ui_AddOrEditConnectionDialog(object):
         self.sslCheckBox.setText(QCoreApplication.translate("AddOrEditConnectionDialog", u"SSL", None))
         self.sentinelCheckBox.setText(QCoreApplication.translate("AddOrEditConnectionDialog", u"Sentinel", None))
         self.clusterCheckBox.setText(QCoreApplication.translate("AddOrEditConnectionDialog", u"Cluster", None))
+#if QT_CONFIG(tooltip)
+        self.readonlyCheckBox.setToolTip(QCoreApplication.translate("AddOrEditConnectionDialog", u"Disable every write on this connection, e.g. for a production server", None))
+#endif // QT_CONFIG(tooltip)
         self.readonlyCheckBox.setText(QCoreApplication.translate("AddOrEditConnectionDialog", u"Readonly", None))
         self.label_5.setText(QCoreApplication.translate("AddOrEditConnectionDialog", u"SSH Config", None))
         self.label_6.setText(QCoreApplication.translate("AddOrEditConnectionDialog", u"*Host", None))

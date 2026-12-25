@@ -138,8 +138,8 @@
         </item>
         <item>
          <widget class="QCheckBox" name="readonlyCheckBox">
-          <property name="enabled">
-           <bool>false</bool>
+          <property name="toolTip">
+           <string>Disable every write on this connection, e.g. for a production server</string>
           </property>
           <property name="text">
            <string>Readonly</string>
