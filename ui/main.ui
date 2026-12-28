@@ -130,10 +130,16 @@
       <item>
        <layout class="QVBoxLayout" name="verticalLayout_7">
         <item>
-         <widget class="QListView" name="keyList">
+         <widget class="QTreeView" name="keyList">
           <property name="editTriggers">
            <set>QAbstractItemView::DoubleClicked</set>
           </property>
+          <property name="uniformRowHeights">
+           <bool>true</bool>
+          </property>
+          <attribute name="headerVisible">
+           <bool>false</bool>
+          </attribute>
          </widget>
         </item>
         <item>
@@ -156,6 +162,43 @@
            <widget class="QPushButton" name="refreshKeysButton">
             <property name="text">
              <string>Refresh Keys</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="keyTreeLayout" stretch="0,1,1">
+          <item>
+           <widget class="QCheckBox" name="treeCheckBox">
+            <property name="toolTip">
+             <string>Group keys into folders by ":"</string>
+            </property>
+            <property name="text">
+             <string>Tree</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="expandAllButton">
+            <property name="toolTip">
+             <string>Open every folder</string>
+            </property>
+            <property name="text">
+             <string>Expand All</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="collapseAllButton">
+            <property name="toolTip">
+             <string>Close every folder</string>
+            </property>
+            <property name="text">
+             <string>Collapse All</string>
             </property>
            </widget>
           </item>

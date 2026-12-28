@@ -9,7 +9,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import fakeredis  # noqa: E402
 import pytest  # noqa: E402
 import redis.connection  # noqa: E402
+from PySide6.QtCore import QModelIndex  # noqa: E402
 
+from common.raw_item import RAW_ROLE  # noqa: E402
 from core import database_handler, redis_handler  # noqa: E402
 from core.read_only import ReadOnlyMixin  # noqa: E402
 from core.redis_handler import RedisSession  # noqa: E402
@@ -113,12 +115,27 @@ def table_rows(w) -> list[list]:
     return [[model.data(model.index(r, c)) for c in range(model.columnCount())] for r in range(model.rowCount())]
 
 
-def key_list(w) -> list[str]:
+def key_indexes(w) -> list:
+    """The model indexes of every listed key, top to bottom, whatever folder they are in."""
     model = w.ui.keyList.model()
-    return [model.data(model.index(r, 0)) for r in range(model.rowCount())]
+
+    def walk(parent):
+        for row in range(model.rowCount(parent)):
+            index = model.index(row, 0, parent)
+            if index.data(RAW_ROLE) is not None:
+                yield index
+            yield from walk(index)
+
+    return list(walk(QModelIndex()))
+
+
+def key_list(w) -> list[str]:
+    return [index.data() for index in key_indexes(w)]
+
+
+def key_index(w, key: str):
+    return key_indexes(w)[key_list(w).index(key)]
 
 
 def open_key(w, key: str):
-    model = w.ui.keyList.model()
-    row = key_list(w).index(key)
-    w.keys.key_clicked(model.index(row, 0))
+    w.keys.key_clicked(key_index(w, key))

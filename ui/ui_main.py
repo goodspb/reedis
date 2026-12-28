@@ -16,12 +16,12 @@ from PySide6.QtGui import (QAction, QBrush, QColor, QConicalGradient,
     QIcon, QImage, QKeySequence, QLinearGradient,
     QPainter, QPalette, QPixmap, QRadialGradient,
     QTransform)
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplication, QComboBox,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QListView, QMainWindow, QMenu, QMenuBar,
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplication, QCheckBox,
+    QComboBox, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QMainWindow, QMenu, QMenuBar,
     QPushButton, QSizePolicy, QSpacerItem, QStackedWidget,
-    QStatusBar, QTableView, QTextEdit, QVBoxLayout,
-    QWidget)
+    QStatusBar, QTableView, QTextEdit, QTreeView,
+    QVBoxLayout, QWidget)
 
 class Ui_MainWindow(object):
     def setupUi(self, MainWindow):
@@ -136,9 +136,11 @@ class Ui_MainWindow(object):
         self.horizontalLayout_7.setObjectName(u"horizontalLayout_7")
         self.verticalLayout_7 = QVBoxLayout()
         self.verticalLayout_7.setObjectName(u"verticalLayout_7")
-        self.keyList = QListView(self.centralwidget)
+        self.keyList = QTreeView(self.centralwidget)
         self.keyList.setObjectName(u"keyList")
         self.keyList.setEditTriggers(QAbstractItemView.DoubleClicked)
+        self.keyList.setUniformRowHeights(True)
+        self.keyList.header().setVisible(False)
 
         self.verticalLayout_7.addWidget(self.keyList)
 
@@ -161,6 +163,29 @@ class Ui_MainWindow(object):
 
 
         self.verticalLayout_7.addLayout(self.horizontalLayout_6)
+
+        self.keyTreeLayout = QHBoxLayout()
+        self.keyTreeLayout.setObjectName(u"keyTreeLayout")
+        self.treeCheckBox = QCheckBox(self.centralwidget)
+        self.treeCheckBox.setObjectName(u"treeCheckBox")
+        self.treeCheckBox.setChecked(True)
+
+        self.keyTreeLayout.addWidget(self.treeCheckBox)
+
+        self.expandAllButton = QPushButton(self.centralwidget)
+        self.expandAllButton.setObjectName(u"expandAllButton")
+
+        self.keyTreeLayout.addWidget(self.expandAllButton)
+
+        self.collapseAllButton = QPushButton(self.centralwidget)
+        self.collapseAllButton.setObjectName(u"collapseAllButton")
+
+        self.keyTreeLayout.addWidget(self.collapseAllButton)
+
+        self.keyTreeLayout.setStretch(1, 1)
+        self.keyTreeLayout.setStretch(2, 1)
+
+        self.verticalLayout_7.addLayout(self.keyTreeLayout)
 
 
         self.horizontalLayout_7.addLayout(self.verticalLayout_7)
@@ -354,6 +379,18 @@ class Ui_MainWindow(object):
         self.loadMoreKeyButton.setText(QCoreApplication.translate("MainWindow", u"Load More", None))
         self.addKeyButton.setText(QCoreApplication.translate("MainWindow", u"Add Key", None))
         self.refreshKeysButton.setText(QCoreApplication.translate("MainWindow", u"Refresh Keys", None))
+#if QT_CONFIG(tooltip)
+        self.treeCheckBox.setToolTip(QCoreApplication.translate("MainWindow", u"Group keys into folders by \":\"", None))
+#endif // QT_CONFIG(tooltip)
+        self.treeCheckBox.setText(QCoreApplication.translate("MainWindow", u"Tree", None))
+#if QT_CONFIG(tooltip)
+        self.expandAllButton.setToolTip(QCoreApplication.translate("MainWindow", u"Open every folder", None))
+#endif // QT_CONFIG(tooltip)
+        self.expandAllButton.setText(QCoreApplication.translate("MainWindow", u"Expand All", None))
+#if QT_CONFIG(tooltip)
+        self.collapseAllButton.setToolTip(QCoreApplication.translate("MainWindow", u"Close every folder", None))
+#endif // QT_CONFIG(tooltip)
+        self.collapseAllButton.setText(QCoreApplication.translate("MainWindow", u"Collapse All", None))
         self.label.setText(QCoreApplication.translate("MainWindow", u"Redis Info List", None))
         self.infoSearchLineEdit.setText("")
         self.infoSearchLineEdit.setPlaceholderText(QCoreApplication.translate("MainWindow", u"Search Key", None))

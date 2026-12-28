@@ -1,12 +1,12 @@
-"""The key list of the selected db: search, paging, rename, delete, add."""
+"""The keys of the selected db: search, paging, rename, delete, add. Rows and folders: key_tree.py."""
 
 from functools import partial
 
 from PySide6.QtCore import QModelIndex, QObject, QPersistentModelIndex, QPoint, Qt, Signal
-from PySide6.QtGui import QAction, QCursor, QStandardItemModel
+from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import QAbstractItemView, QMainWindow, QMenu
 
-from common.raw_item import RAW_ROLE, raw_item
+from common.raw_item import RAW_ROLE
 from core.codec import to_display
 from core.key_writer import create_key, rename_key
 from core.redis_data_handler.redis_data_handler import DEFAULT_PAGE_SIZE, typed_bytes
@@ -14,6 +14,7 @@ from core.redis_handler import KeyCursor, get_keys
 from dialog.add_key_dialog import AddKeyDialog
 from ui.ui_main import Ui_MainWindow
 from window import feedback
+from window.key_tree import FOLDER_ROLE, KeyTree
 from window.workspace import CHANNEL_KEYS, Workspace
 
 SCAN_DONE = -1  # key cursor once SCAN has returned every key
@@ -29,6 +30,7 @@ class KeyPanel(QObject):
         self._ui = ui
         self._ws = workspace
         self._cursor: KeyCursor = 0
+        self._searching = False  # the listed keys are search results
         self._renaming = None  # raw bytes of the key being renamed
         self._updating = False  # True while the panel itself writes to the model (not a user edit)
 
@@ -41,9 +43,11 @@ class KeyPanel(QObject):
         ui.keyList.doubleClicked.connect(self.begin_rename)
         ui.keyList.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         ui.keyList.customContextMenuRequested[QPoint].connect(self._menu)
-        model = QStandardItemModel()
-        model.dataChanged.connect(self._renamed)
-        ui.keyList.setModel(model)
+        self._tree = KeyTree(ui.keyList)
+        self._tree.model.dataChanged.connect(self._renamed)
+        ui.treeCheckBox.toggled.connect(self._set_grouped)
+        ui.expandAllButton.clicked.connect(self._tree.expand_all)
+        ui.collapseAllButton.clicked.connect(self._tree.collapse_all)
         self._edit_triggers = ui.keyList.editTriggers()  # as designed, for writable connections
 
     def set_read_only(self, read_only: bool) -> None:
@@ -59,12 +63,13 @@ class KeyPanel(QObject):
         if not self._ws.connection_id:
             return
         if from_start:
-            self._clear_rows()
+            self._tree.clear()
             self._cursor = 0
             self._ui.loadMoreKeyButton.setDisabled(False)
         if self._cursor == SCAN_DONE:
             return
         text = self._ui.searchInput.text()
+        self._searching = bool(text)
         match = f"*{text}*" if text else "*"
         feedback.set_status(self._window, "Loading keys…")
         self._ws.tasks.run(
@@ -86,21 +91,22 @@ class KeyPanel(QObject):
         cursor, keys = result
         self._cursor = SCAN_DONE if cursor == 0 else cursor
         self._ui.loadMoreKeyButton.setDisabled(cursor == 0)
-        model = self._ui.keyList.model()
-        for key in keys:
-            model.appendRow(raw_item(key))
+        self._tree.add_keys(keys, expand_all=self._searching)  # search results must not hide in folders
 
     def clear(self) -> None:
         self._ws.tasks.cancel(CHANNEL_KEYS)
-        self._clear_rows()
+        self._tree.clear()
+        self._tree.forget_expanded()
 
-    def _clear_rows(self) -> None:
-        model = self._ui.keyList.model()
-        model.removeRows(0, model.rowCount())
+    def _set_grouped(self, grouped: bool) -> None:
+        self._tree.set_grouped(grouped, expand_all=self._searching)
+        self._ui.expandAllButton.setEnabled(grouped)
+        self._ui.collapseAllButton.setEnabled(grouped)
 
     def key_clicked(self, index: QModelIndex) -> None:
-        if self._ws.connection_id:
-            self.key_selected.emit(index.data(RAW_ROLE))
+        key = index.data(RAW_ROLE)  # None: a folder
+        if self._ws.connection_id and key is not None:
+            self.key_selected.emit(key)
 
     # --- editing (writes run in the background) ------------------------------------------
 
@@ -127,25 +133,32 @@ class KeyPanel(QObject):
     def _on_renamed(self, row: QPersistentModelIndex, old_key: bytes, new_key: bytes, renamed: bool) -> None:
         if not renamed:
             feedback.warn_name_taken(self._window, new_key)
-            self._set_row(row, to_display(old_key), Qt.ItemDataRole.EditRole)
+            self._restore_name(row, old_key)
             return
-        self._set_row(row, new_key, RAW_ROLE)
-
-    def _on_rename_failed(self, row: QPersistentModelIndex, old_key: bytes, error: BaseException) -> None:
-        feedback.show_task_error(self._window, error)
-        self._set_row(row, to_display(old_key), Qt.ItemDataRole.EditRole)
-
-    def _set_row(self, row: QPersistentModelIndex, value, role: int) -> None:
         if not row.isValid():  # the list was reloaded meanwhile
             return
         self._updating = True
         try:
-            self._ui.keyList.model().setData(row, value, role)
+            self._tree.key_renamed(QModelIndex(row), new_key)
+        finally:
+            self._updating = False
+
+    def _on_rename_failed(self, row: QPersistentModelIndex, old_key: bytes, error: BaseException) -> None:
+        feedback.show_task_error(self._window, error)
+        self._restore_name(row, old_key)
+
+    def _restore_name(self, row: QPersistentModelIndex, old_key: bytes) -> None:
+        if not row.isValid():  # the list was reloaded meanwhile
+            return
+        self._updating = True
+        try:
+            self._tree.model.setData(row, to_display(old_key), Qt.ItemDataRole.EditRole)
         finally:
             self._updating = False
 
     def _menu(self, _point: QPoint) -> None:
-        if self._ws.read_only:  # deleting is all the menu offers
+        on_folder = self._ui.keyList.currentIndex().data(FOLDER_ROLE) is not None
+        if self._ws.read_only or on_folder:  # deleting a key is all the menu offers
             return
         menu = QMenu()
         menu.addAction(QAction("delete", self, triggered=self.delete_current))
