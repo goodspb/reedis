@@ -13,13 +13,17 @@ logger = logging.getLogger(__name__)
 
 MAX_PORT = 65535
 TESTING_MESSAGE = "Testing…"
+CLONE_SUFFIX = " (copy)"
 
 # Tries a connection in the background, then passes the outcome as text to the callback.
 OnTest = Callable[[Connection, Callable[[str], None]], None]
 
 
 class AddOrEditConnectionDialog(QDialog):
-    def __init__(self, connection_id=None, connection_index=0, parent=None, on_test: OnTest | None = None):
+    def __init__(
+        self, connection_id=None, connection_index=0, parent=None, on_test: OnTest | None = None, clone: bool = False
+    ):
+        """Edit ``connection_id``, or add a connection: a blank one, or with ``clone`` a copy of ``connection_id``."""
         super().__init__(parent)
         self.ui = Ui_AddOrEditConnectionDialog()
         self.ui.setupUi(self)
@@ -38,6 +42,9 @@ class AddOrEditConnectionDialog(QDialog):
         self.ui.sslAuthorityToolButton.clicked.connect(self.ssl_authority_clicked)
         self.current_connection = get_connection(connection_id)
         self._init_data()
+        if clone and self.current_connection:
+            self.ui.connectionNameEdit.setText(self.ui.connectionNameEdit.text() + CLONE_SUFFIX)
+            self.current_connection = None  # saving adds a new one
         self.connection_index = connection_index
         self._on_test = on_test
         self._test_id = 0  # changes whenever a running test's result stops being of interest

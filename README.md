@@ -32,7 +32,7 @@ mainly with `QT Pyside6` + `SQLAlchemy` + `redis-py`
 ![Reedis](./resource/screenshot/screenshot_reedis_03.png "Reedis Content Management")
 ![Reedis](./resource/screenshot/screenshot_reedis_04.png "Reedis Edit Connection")
 
-1. Redis connection management (Add, Delete, Edit, Test before saving)
+1. Redis connection management (Add, Delete, Edit, Clone, Search, Test before saving)
 2. Data type support: string, list, hash, set, zset, stream
 3. Key management (Add, Delete, Rename)
 4. Content management (Add, Delete, Edit, Copy)
@@ -93,12 +93,9 @@ native app that understands what Django stores in Redis.
 - [x] Key tree view: group keys by `:` into folders
 - [x] Select several keys and delete them in one go
 - [x] Test a connection before saving it
+- [x] Clone and search saved connections
 
-### Next: the basics
-
-- [ ] Clone and search saved connections
-
-### Then: made for Django
+### Next: made for Django
 
 - [ ] Recognise Django cache keys (`KEY_PREFIX:version:key`) and show the key name your code uses
 - [ ] Look a value up by the key name passed to `cache.get()`

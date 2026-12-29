@@ -20,9 +20,9 @@
   <widget class="QWidget" name="centralwidget">
    <layout class="QVBoxLayout" name="verticalLayout">
     <item>
-     <layout class="QHBoxLayout" name="horizontalLayout" stretch="3,1,1,1,1">
+     <layout class="QHBoxLayout" name="horizontalLayout" stretch="3,1,1,1,1,1">
       <item>
-       <widget class="QComboBox" name="connectionList"/>
+       <widget class="ConnectionComboBox" name="connectionList"/>
       </item>
       <item>
        <widget class="QPushButton" name="connectButton">
@@ -42,6 +42,16 @@
        <widget class="QPushButton" name="editButton">
         <property name="text">
          <string>Edit</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="cloneButton">
+        <property name="toolTip">
+         <string>Add a connection starting from a copy of this one</string>
+        </property>
+        <property name="text">
+         <string>Clone</string>
         </property>
        </widget>
       </item>
@@ -467,6 +477,13 @@
    </property>
   </action>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>ConnectionComboBox</class>
+   <extends>QComboBox</extends>
+   <header>window.connection_combo</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

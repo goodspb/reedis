@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplicat
     QStatusBar, QTableView, QTextEdit, QTreeView,
     QVBoxLayout, QWidget)
 
+from window.connection_combo import ConnectionComboBox
+
 class Ui_MainWindow(object):
     def setupUi(self, MainWindow):
         if not MainWindow.objectName():
@@ -41,7 +43,7 @@ class Ui_MainWindow(object):
         self.verticalLayout.setObjectName(u"verticalLayout")
         self.horizontalLayout = QHBoxLayout()
         self.horizontalLayout.setObjectName(u"horizontalLayout")
-        self.connectionList = QComboBox(self.centralwidget)
+        self.connectionList = ConnectionComboBox(self.centralwidget)
         self.connectionList.setObjectName(u"connectionList")
 
         self.horizontalLayout.addWidget(self.connectionList)
@@ -61,6 +63,11 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout.addWidget(self.editButton)
 
+        self.cloneButton = QPushButton(self.centralwidget)
+        self.cloneButton.setObjectName(u"cloneButton")
+
+        self.horizontalLayout.addWidget(self.cloneButton)
+
         self.deleteButton = QPushButton(self.centralwidget)
         self.deleteButton.setObjectName(u"deleteButton")
         self.deleteButton.setEnabled(True)
@@ -72,6 +79,7 @@ class Ui_MainWindow(object):
         self.horizontalLayout.setStretch(2, 1)
         self.horizontalLayout.setStretch(3, 1)
         self.horizontalLayout.setStretch(4, 1)
+        self.horizontalLayout.setStretch(5, 1)
 
         self.verticalLayout.addLayout(self.horizontalLayout)
 
@@ -369,6 +377,10 @@ class Ui_MainWindow(object):
         self.connectButton.setText(QCoreApplication.translate("MainWindow", u"Connect", None))
         self.addButton.setText(QCoreApplication.translate("MainWindow", u"Add", None))
         self.editButton.setText(QCoreApplication.translate("MainWindow", u"Edit", None))
+#if QT_CONFIG(tooltip)
+        self.cloneButton.setToolTip(QCoreApplication.translate("MainWindow", u"Add a connection starting from a copy of this one", None))
+#endif // QT_CONFIG(tooltip)
+        self.cloneButton.setText(QCoreApplication.translate("MainWindow", u"Clone", None))
         self.deleteButton.setText(QCoreApplication.translate("MainWindow", u"Delete", None))
         self.searchInput.setPlaceholderText(QCoreApplication.translate("MainWindow", u"Enter to Search", None))
         self.TypeLabel.setText(QCoreApplication.translate("MainWindow", u"Type", None))

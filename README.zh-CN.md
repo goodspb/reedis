@@ -32,7 +32,7 @@
 ![Reedis](./resource/screenshot/screenshot_reedis_03.png "Reedis 内容管理")
 ![Reedis](./resource/screenshot/screenshot_reedis_04.png "Reedis 编辑连接")
 
-1. Redis 连接管理（新增、删除、编辑、保存前测试）
+1. Redis 连接管理（新增、删除、编辑、复制、搜索、保存前测试）
 2. 支持的数据类型：string、list、hash、set、zset、stream
 3. key 管理（新增、删除、重命名）
 4. 内容管理（新增、删除、编辑、复制）
@@ -92,12 +92,9 @@ Reedis 不打算追上通用 Redis 客户端的全部功能，而是想做一个
 - [x] key 树形视图：按 `:` 把 key 分组成文件夹
 - [x] 选中多个 key 一次删除
 - [x] 保存连接前先测试能否连上
+- [x] 复制和搜索已保存的连接
 
-### 下一步：基本功能
-
-- [ ] 复制和搜索已保存的连接
-
-### 然后：为 Django 而做
+### 下一步：为 Django 而做
 
 - [ ] 识别 Django cache key（`KEY_PREFIX:version:key`），显示代码里使用的 key 名
 - [ ] 用传给 `cache.get()` 的 key 名查找值

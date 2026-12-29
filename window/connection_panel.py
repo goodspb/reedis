@@ -34,6 +34,7 @@ class ConnectionPanel(QObject):
         ui.actionAdd.triggered.connect(self.add_connection)
         ui.addButton.clicked.connect(self.add_connection)
         ui.editButton.clicked.connect(self.edit_connection)
+        ui.cloneButton.clicked.connect(self.clone_connection)
         ui.deleteButton.clicked.connect(self.delete_connection)
         ui.connectButton.clicked.connect(self.toggle)
         ui.connectionList.activated.connect(self.connection_changed)
@@ -91,6 +92,8 @@ class ConnectionPanel(QObject):
 
     def connection_changed(self, index: int) -> None:
         connection_id = self._ui.connectionList.itemData(index)
+        if connection_id is not None and connection_id == self._ws.connection_id:
+            return  # picked again: keep the open key and its unsaved edits
         if connection_id not in self._ws.sessions:
             self._ws.connection_id = None  # else writes would still reach the previous server
             self._clear()
@@ -161,9 +164,18 @@ class ConnectionPanel(QObject):
         index = self._ui.connectionList.currentIndex()
         self._open_dialog(connection_id=self._ui.connectionList.itemData(index), index=index)
 
-    def _open_dialog(self, connection_id: int | None, index: int) -> None:
+    def clone_connection(self) -> None:
+        """Add a connection starting from the selected one's settings (allowed while it is connected)."""
+        index = self._ui.connectionList.currentIndex()
+        self._open_dialog(connection_id=self._ui.connectionList.itemData(index), index=index, clone=True)
+
+    def _open_dialog(self, connection_id: int | None, index: int, clone: bool = False) -> None:
         AddOrEditConnectionDialog(
-            connection_id=connection_id, connection_index=index, parent=self._window, on_test=self._test_connection
+            connection_id=connection_id,
+            connection_index=index,
+            parent=self._window,
+            on_test=self._test_connection,
+            clone=clone,
         ).exec()
 
     def _test_connection(self, connection: Connection, report: Callable[[str], None]) -> None:
