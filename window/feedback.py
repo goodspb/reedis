@@ -32,6 +32,12 @@ def warn(window: QMainWindow, message: str) -> None:
     QMessageBox.warning(window, "Error", message, QMessageBox.StandardButton.Ok)
 
 
+def confirm(window: QMainWindow, message: str) -> bool:
+    """Ask before something that can not be undone; pressing Return or Escape means no."""
+    buttons = QMessageBox.StandardButton
+    return QMessageBox.question(window, "Confirm", message, buttons.Yes | buttons.No, buttons.No) == buttons.Yes
+
+
 def show_task_error(window: QMainWindow, error: BaseException) -> None:
     set_status(window)
     if isinstance(error, EXPECTED_ERRORS):

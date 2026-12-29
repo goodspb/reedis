@@ -131,7 +131,7 @@ def test_folders_can_not_be_opened_renamed_or_deleted(connected, fake_redis, mon
     connected.ui.keyList.clicked.emit(folder)
     connected.ui.keyList.doubleClicked.emit(folder)
     connected.ui.keyList.customContextMenuRequested.emit(connected.rect().topLeft())
-    connected.keys.delete_current()
+    connected.keys.delete_selected()
 
     assert connected.content.shown_key is None
     assert not connected.ui.keyList.model().itemFromIndex(folder).isEditable()
@@ -187,7 +187,8 @@ def test_expanded_folders_stay_expanded_after_a_reload(connected, fake_redis):
     connected.ui.keyList.expand(_folder(connected, b"a:b"))
 
     connected.ui.keyList.setCurrentIndex(key_index(connected, "a:b:1"))
-    connected.keys.delete_current()  # reloads the list
+    connected.keys.delete_selected()
+    connected.keys.search()
 
     assert key_list(connected) == ["a:b:2", "c:1"]
     assert _is_expanded(connected, b"a") and _is_expanded(connected, b"a:b")

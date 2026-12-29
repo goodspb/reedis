@@ -114,6 +114,10 @@ class ContentPanel(QObject):
         clear_table(self._ui.contentTable.model())
         self._ui.stackedContents.setCurrentIndex(STACK_INFO)
 
+    def keys_deleted(self, keys: list[bytes]) -> None:
+        if self.shown_key and self.shown_key["key"] in keys:  # saving it would bring it back
+            self.clear()
+
     def _on_loaded(self, from_start: bool, loaded: LoadedContent) -> None:
         feedback.set_status(self._window)
         self.shown_key = {"key": loaded.key, "type": loaded.key_type}

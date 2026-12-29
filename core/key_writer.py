@@ -19,6 +19,9 @@ _NEW_KEY_WRITERS = {
 }
 
 
+DELETE_BATCH_SIZE = 500  # keys per DEL: one huge command would block the server for everyone
+
+
 class CrossSlotError(Exception):
     """Redis Cluster refused a rename because the two names hash to different slots; nothing was changed."""
 
@@ -45,6 +48,12 @@ def rename_key(r: Redis, old: bytes, new: bytes) -> bool:
         if _is_cross_slot(error):
             raise CrossSlotError(old, new) from error
         raise
+
+
+def delete_keys(r: Redis, keys: list[bytes]) -> int:
+    """Delete ``keys`` and return how many still existed. If it fails, earlier batches stay deleted."""
+    batches = (keys[i : i + DELETE_BATCH_SIZE] for i in range(0, len(keys), DELETE_BATCH_SIZE))
+    return sum(r.delete(*batch) for batch in batches)  # on a cluster, redis-py splits each by slot
 
 
 @dataclass(frozen=True)

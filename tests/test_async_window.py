@@ -277,7 +277,7 @@ def test_failed_write_is_reported(async_window, qtbot, gate, fake_redis, monkeyp
 
     monkeypatch.setattr(fake_redis, "delete", boom)
     w.ui.keyList.setCurrentIndex(w.ui.keyList.model().index(0, 0))
-    w.keys.delete_current()
+    w.keys.delete_selected()
     qtbot.waitUntil(lambda: bool(warnings), timeout=TIMEOUT_MS)
 
     assert "Redis error: gone" in warnings[0]

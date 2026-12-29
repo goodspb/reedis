@@ -139,6 +139,7 @@ class Ui_MainWindow(object):
         self.keyList = QTreeView(self.centralwidget)
         self.keyList.setObjectName(u"keyList")
         self.keyList.setEditTriggers(QAbstractItemView.DoubleClicked)
+        self.keyList.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.keyList.setUniformRowHeights(True)
         self.keyList.header().setVisible(False)
 

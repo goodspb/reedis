@@ -51,7 +51,7 @@ def test_binary_key_delete_targets_exact_key(connected, fake_redis):
     row = key_list(connected).index("k" + BIN_SHOWN)
     connected.ui.keyList.setCurrentIndex(connected.ui.keyList.model().index(row, 0))
 
-    connected.keys.delete_current()
+    connected.keys.delete_selected()
 
     assert not fake_redis.exists(b"k" + BIN)
     assert fake_redis.get(b"k") == b"other"

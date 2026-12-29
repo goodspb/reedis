@@ -214,7 +214,10 @@ def test_menus_offer_no_delete(ro_window, fake_redis, menus):
     assert menus == [["copy"]]
 
 
-def test_menus_offer_delete_on_writable_connections(connected, menus):
+def test_menus_offer_delete_on_writable_connections(connected, fake_redis, menus):
+    fake_redis.set("k", 1)
+    connected.keys.search()
+    connected.ui.keyList.setCurrentIndex(connected.ui.keyList.model().index(0, 0))
     point = connected.rect().topLeft()
     connected.ui.keyList.customContextMenuRequested.emit(point)
     connected.ui.contentTable.customContextMenuRequested.emit(point)

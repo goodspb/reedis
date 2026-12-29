@@ -46,6 +46,7 @@ class MainWindow(QMainWindow):
         self.connections.cleared.connect(self.keys.clear)
         self.connections.cleared.connect(self.content.clear)
         self.keys.key_selected.connect(self.content.show_key)
+        self.keys.keys_deleted.connect(self.content.keys_deleted)
         self.ui.actionContact.triggered.connect(self.show_contact)
 
         if app is not None:

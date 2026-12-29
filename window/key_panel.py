@@ -5,24 +5,29 @@ from functools import partial
 from PySide6.QtCore import QModelIndex, QObject, QPersistentModelIndex, QPoint, Qt, Signal
 from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import QAbstractItemView, QMainWindow, QMenu
+from redis import Redis
 
 from common.raw_item import RAW_ROLE
 from core.codec import to_display
-from core.key_writer import create_key, rename_key
+from core.key_writer import create_key, delete_keys, rename_key
 from core.redis_data_handler.redis_data_handler import DEFAULT_PAGE_SIZE, typed_bytes
 from core.redis_handler import KeyCursor, get_keys
 from dialog.add_key_dialog import AddKeyDialog
 from ui.ui_main import Ui_MainWindow
 from window import feedback
-from window.key_tree import FOLDER_ROLE, KeyTree
+from window.key_tree import KeyTree
 from window.workspace import CHANNEL_KEYS, Workspace
 
 SCAN_DONE = -1  # key cursor once SCAN has returned every key
+MAX_NAMES_SHOWN = 10  # in the question before deleting several keys
+DELETED_MESSAGE_MS = 3000
 
 
 class KeyPanel(QObject):
     # The user opened a key (its raw bytes).
     key_selected = Signal(bytes)
+    # Keys of the shown db were deleted (list of raw bytes).
+    keys_deleted = Signal(list)
 
     def __init__(self, window: QMainWindow, ui: Ui_MainWindow, workspace: Workspace):
         super().__init__(window)
@@ -105,6 +110,8 @@ class KeyPanel(QObject):
 
     def key_clicked(self, index: QModelIndex) -> None:
         key = index.data(RAW_ROLE)  # None: a folder
+        if len(self._ui.keyList.selectionModel().selectedRows()) > 1:  # selecting several, not opening one
+            return
         if self._ws.connection_id and key is not None:
             self.key_selected.emit(key)
 
@@ -157,19 +164,46 @@ class KeyPanel(QObject):
             self._updating = False
 
     def _menu(self, _point: QPoint) -> None:
-        on_folder = self._ui.keyList.currentIndex().data(FOLDER_ROLE) is not None
-        if self._ws.read_only or on_folder:  # deleting a key is all the menu offers
+        count = len(self.selected_keys())
+        if self._ws.read_only or not count:  # deleting keys is all the menu offers
             return
         menu = QMenu()
-        menu.addAction(QAction("delete", self, triggered=self.delete_current))
+        label = "delete" if count == 1 else f"delete {count} keys"
+        menu.addAction(QAction(label, self, triggered=self.delete_selected))
         menu.exec(QCursor.pos())
 
-    def delete_current(self) -> None:
+    def selected_keys(self) -> list[bytes]:
+        """The selected keys. Selected folders do not count: they may hold keys that are not loaded."""
+        keys = (index.data(RAW_ROLE) for index in self._ui.keyList.selectionModel().selectedRows())
+        return [key for key in keys if key is not None]
+
+    def delete_selected(self) -> None:
+        """Delete the selected keys, after asking if there are several."""
         r = self._ws.current_redis()
-        key = self._ui.keyList.currentIndex().data(RAW_ROLE)
-        if not r or key is None:
+        keys = self.selected_keys()
+        if not r or not keys:
             return
-        feedback.run_write(self._window, self._ws.tasks, partial(r.delete, key), on_success=lambda _: self.refresh())
+        if len(keys) > 1 and not feedback.confirm(self._window, _delete_question(keys)):
+            return
+        feedback.run_write(
+            self._window,
+            self._ws.tasks,
+            partial(delete_keys, r, keys),
+            on_success=partial(self._on_deleted, r, keys),
+            on_error=partial(self._on_delete_failed, r, keys),
+        )
+
+    def _on_deleted(self, r: Redis, keys: list[bytes], count: int) -> None:
+        self._window.statusBar().showMessage(f"Deleted {count} key{'' if count == 1 else 's'}", DELETED_MESSAGE_MS)
+        if r is not self._ws.current_redis():  # another db is shown now; its keys may have the same names
+            return
+        self._tree.remove_keys(keys)
+        self.keys_deleted.emit(keys)
+
+    def _on_delete_failed(self, r: Redis, keys: list[bytes], error: BaseException) -> None:
+        feedback.show_task_error(self._window, error)
+        if len(keys) > 1 and r is self._ws.current_redis():
+            self.refresh()  # some may be gone already
 
     def add_key(self) -> None:
         if self._ws.connection_id:
@@ -182,3 +216,10 @@ class KeyPanel(QObject):
         feedback.run_write(
             self._window, self._ws.tasks, partial(create_key, r, name, key_type), on_success=lambda _: self.refresh()
         )
+
+
+def _delete_question(keys: list[bytes]) -> str:
+    names = [to_display(key) for key in keys[:MAX_NAMES_SHOWN]]
+    if len(keys) > MAX_NAMES_SHOWN:
+        names.append(f"…and {len(keys) - MAX_NAMES_SHOWN} more")
+    return "\n".join([f"Delete {len(keys)} keys? This can not be undone.", "", *names])

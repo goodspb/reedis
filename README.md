@@ -39,6 +39,7 @@ mainly with `QT Pyside6` + `SQLAlchemy` + `redis-py`
 5. String content format: raw string, Json, Django pickle
 6. Read-only connections: tick "Readonly" on a connection to disable every write
 7. Key tree: keys grouped by `:` into folders; untick "Tree" for a flat list
+8. Delete several keys in one go: select them with Shift or Ctrl/Cmd, then right-click
 
 ## Development
 
@@ -90,10 +91,10 @@ native app that understands what Django stores in Redis.
 - [x] SSH tunnel (password or private key), SSL/TLS, Sentinel and Cluster connections, with integration tests
 - [x] Read-only connections: every write disabled, for production servers
 - [x] Key tree view: group keys by `:` into folders
+- [x] Select several keys and delete them in one go
 
 ### Next: the basics
 
-- [ ] Select several keys and delete them in one go
 - [ ] Test a connection before saving it
 - [ ] Clone and search saved connections
 

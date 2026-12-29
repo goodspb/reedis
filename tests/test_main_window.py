@@ -160,7 +160,7 @@ def test_key_delete(connected, fake_redis):
     connected.keys.search()
     connected.ui.keyList.setCurrentIndex(connected.ui.keyList.model().index(0, 0))
 
-    connected.keys.delete_current()
+    connected.keys.delete_selected()
 
     assert not fake_redis.exists("gone")
     assert key_list(connected) == []

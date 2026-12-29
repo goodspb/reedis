@@ -90,6 +90,20 @@ class KeyTree(QObject):
         self.clear()
         self.add_keys(keys, expand_all)
 
+    def remove_keys(self, keys: list[bytes]) -> None:
+        """Remove the rows of ``keys``, and folders left empty; nothing is selected afterwards."""
+        # First, or Qt moves the selection to a neighbour of each removed row (which the next delete would
+        # hit), and updating a large selection row by row is slow.
+        self._view.selectionModel().clear()
+        gone = frozenset(keys)
+        for parent in [self._model.invisibleRootItem(), *self._folders.values()]:
+            for row in reversed(range(parent.rowCount())):
+                if parent.child(row).data(RAW_ROLE) in gone:
+                    parent.removeRow(row)
+        for path in sorted(self._folders, key=len, reverse=True):  # children before their parents
+            if path in self._folders:
+                self._drop_if_empty(self._folders[path])
+
     def key_renamed(self, index: QModelIndex, new_key: bytes) -> None:
         """The key at ``index`` is now ``new_key``: move it to the folder it belongs in."""
         if not self._grouped:

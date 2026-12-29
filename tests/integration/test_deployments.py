@@ -7,7 +7,7 @@ from redis.crc import key_slot
 
 from core.codec import to_display
 from core.content_loader import load_content
-from core.key_writer import CrossSlotError, create_key, rename_key
+from core.key_writer import CrossSlotError, create_key, delete_keys, rename_key
 from core.read_only import ReadOnlyError
 from core.redis_data_handler.redis_data_handler import Page, StringValue
 from core.redis_data_handler.redis_data_handler_factory import get_handler
@@ -119,6 +119,18 @@ def test_edits_reach_the_server(session, prefix):
     assert r.get(string_key) == b"new" and 0 < r.ttl(string_key) <= 100
     assert r.hgetall(hash_key) == {b"b": b"1"}
     assert r.lrange(list_key, 0, -1) == [b"y"]
+
+
+def test_deleting_many_keys_at_once(session, prefix):
+    """On a cluster they live in different slots, on different nodes."""
+    _, opened = session
+    keys = [f"{prefix}{i}".encode() for i in range(KEY_COUNT)]
+    for key in keys:
+        opened.client.set(key, 1)
+
+    assert delete_keys(opened.client, keys[1:]) == KEY_COUNT - 1
+
+    assert _all_keys(opened.client, f"{prefix}*") == keys[:1]
 
 
 def test_rename_key(session, prefix):
