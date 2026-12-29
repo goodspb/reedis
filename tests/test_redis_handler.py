@@ -186,6 +186,15 @@ def test_open_session_failure_raises_connect_error_with_reason_and_closes_client
     assert clients.created[0].closed
 
 
+@pytest.mark.parametrize(("typed", "sent"), [("alice", "alice"), ("", None), (None, None)])
+def test_username_is_sent(clients, typed, sent):
+    """Regression: it was ignored, so ACL users were logged in as "default" or refused."""
+    session = redis_handler.open_redis_session(make_connection(username=typed, password="pw"))
+
+    assert session.client.kwargs["username"] == sent
+    assert session.client_for_db(1).kwargs["username"] == sent
+
+
 def test_cluster_flag_uses_redis_cluster_without_db(monkeypatch):
     calls = []
 

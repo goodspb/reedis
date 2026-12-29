@@ -3,6 +3,7 @@
 import uuid
 
 import pytest
+from redis.cluster import RedisCluster
 from redis.crc import key_slot
 
 from core.codec import to_display
@@ -214,6 +215,49 @@ def test_wrong_password_is_reported_with_the_reason(deployment):
     message = str(error.value).lower()
     assert f":{conn.port}" in message
     assert "password" in message or "auth" in message
+
+
+@pytest.fixture
+def acl_user(deployment, session):
+    """An ACL user on every node, and the deployment's Connection logging in as that user."""
+    kind, conn = deployment
+    if kind == "sentinel":
+        pytest.skip("the dialog has no user name for the nodes behind a sentinel")
+    _, opened = session
+    everywhere = {"target_nodes": RedisCluster.ALL_NODES} if kind == "cluster" else {}
+    name = f"it-{uuid.uuid4().hex[:8]}"
+    opened.client.execute_command("ACL SETUSER", name, "on", ">user-secret", "~*", "&*", "+@all", **everywhere)
+    conn.username, conn.password = name, "user-secret"
+    yield kind, conn
+    opened.client.execute_command("ACL DELUSER", name, **everywhere)
+
+
+@pytest.mark.parametrize("readonly", [False, True])
+def test_logging_in_as_an_acl_user(acl_user, session, readonly):
+    kind, conn = acl_user
+    conn.readonly = readonly
+    server = connect_and_describe(conn)
+    try:
+        clients = [server.session.client] + ([] if kind == "cluster" else [server.session.client_for_db(1)])
+        for client in clients:
+            client.ping()
+        # Asked by the administrator: a read-only client may not send ACL WHOAMI itself.
+        _, admin = session
+        nodes = {"target_nodes": RedisCluster.ALL_NODES} if kind == "cluster" else {}
+        listed = admin.client.execute_command("CLIENT LIST", **nodes)
+        users = [c["user"] for reply in (listed.values() if kind == "cluster" else [listed]) for c in reply]
+        assert users.count(conn.username) >= len(clients)
+    finally:
+        server.session.close()
+
+
+def test_unknown_username_is_refused_despite_the_default_users_password(deployment):
+    kind, conn = deployment
+    if kind == "sentinel":
+        pytest.skip("the dialog has no user name for the nodes behind a sentinel")
+    conn.username = "nobody"
+    with pytest.raises(ConnectError):
+        open_redis_session(conn)
 
 
 def test_mutual_tls_without_client_cert_is_refused(tls_mutual):

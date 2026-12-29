@@ -168,7 +168,13 @@ def _create_client(connection: Connection, host: str, port: int) -> tuple[redis.
             )
 
         return master(0), master
-    options = {"host": host, "port": port, "password": connection.password or None, **timeouts}
+    options = {
+        "host": host,
+        "port": port,
+        "username": connection.username or None,  # None: Redis' "default" user
+        "password": connection.password or None,
+        **timeouts,
+    }
     if connection.ssl:
         options |= {
             "ssl": True,
