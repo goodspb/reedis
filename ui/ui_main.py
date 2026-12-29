@@ -40,8 +40,10 @@ class Ui_MainWindow(object):
         self.centralwidget = QWidget(MainWindow)
         self.centralwidget.setObjectName(u"centralwidget")
         self.verticalLayout = QVBoxLayout(self.centralwidget)
+        self.verticalLayout.setSpacing(4)
         self.verticalLayout.setObjectName(u"verticalLayout")
         self.horizontalLayout = QHBoxLayout()
+        self.horizontalLayout.setSpacing(10)
         self.horizontalLayout.setObjectName(u"horizontalLayout")
         self.connectionList = ConnectionComboBox(self.centralwidget)
         self.connectionList.setObjectName(u"connectionList")
@@ -84,16 +86,12 @@ class Ui_MainWindow(object):
         self.verticalLayout.addLayout(self.horizontalLayout)
 
         self.horizontalLayout_2 = QHBoxLayout()
+        self.horizontalLayout_2.setSpacing(10)
         self.horizontalLayout_2.setObjectName(u"horizontalLayout_2")
         self.dbList = QComboBox(self.centralwidget)
         self.dbList.setObjectName(u"dbList")
 
         self.horizontalLayout_2.addWidget(self.dbList)
-
-        self.searchInput = QLineEdit(self.centralwidget)
-        self.searchInput.setObjectName(u"searchInput")
-
-        self.horizontalLayout_2.addWidget(self.searchInput)
 
         self.TypeLabel = QLabel(self.centralwidget)
         self.TypeLabel.setObjectName(u"TypeLabel")
@@ -129,21 +127,36 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_2.addWidget(self.refreshContentButton)
 
-        self.horizontalLayout_2.setStretch(0, 2)
-        self.horizontalLayout_2.setStretch(1, 2)
+        self.horizontalLayout_2.setStretch(0, 4)
+        self.horizontalLayout_2.setStretch(1, 1)
         self.horizontalLayout_2.setStretch(2, 1)
         self.horizontalLayout_2.setStretch(3, 1)
-        self.horizontalLayout_2.setStretch(4, 1)
-        self.horizontalLayout_2.setStretch(5, 2)
+        self.horizontalLayout_2.setStretch(4, 2)
+        self.horizontalLayout_2.setStretch(5, 1)
         self.horizontalLayout_2.setStretch(6, 1)
-        self.horizontalLayout_2.setStretch(7, 1)
 
         self.verticalLayout.addLayout(self.horizontalLayout_2)
 
         self.horizontalLayout_7 = QHBoxLayout()
+        self.horizontalLayout_7.setSpacing(10)
         self.horizontalLayout_7.setObjectName(u"horizontalLayout_7")
         self.verticalLayout_7 = QVBoxLayout()
+        self.verticalLayout_7.setSpacing(4)
         self.verticalLayout_7.setObjectName(u"verticalLayout_7")
+        self.keySearchRow = QWidget(self.centralwidget)
+        self.keySearchRow.setObjectName(u"keySearchRow")
+        self.keySearchLayout = QHBoxLayout(self.keySearchRow)
+        self.keySearchLayout.setObjectName(u"keySearchLayout")
+        self.keySearchLayout.setContentsMargins(0, 0, 0, 0)
+        self.searchInput = QLineEdit(self.keySearchRow)
+        self.searchInput.setObjectName(u"searchInput")
+        self.searchInput.setClearButtonEnabled(True)
+
+        self.keySearchLayout.addWidget(self.searchInput)
+
+
+        self.verticalLayout_7.addWidget(self.keySearchRow)
+
         self.keyList = QTreeView(self.centralwidget)
         self.keyList.setObjectName(u"keyList")
         self.keyList.setEditTriggers(QAbstractItemView.DoubleClicked)
@@ -159,6 +172,7 @@ class Ui_MainWindow(object):
         self.verticalLayout_7.addWidget(self.loadMoreKeyButton)
 
         self.horizontalLayout_6 = QHBoxLayout()
+        self.horizontalLayout_6.setSpacing(10)
         self.horizontalLayout_6.setObjectName(u"horizontalLayout_6")
         self.addKeyButton = QPushButton(self.centralwidget)
         self.addKeyButton.setObjectName(u"addKeyButton")
@@ -174,6 +188,7 @@ class Ui_MainWindow(object):
         self.verticalLayout_7.addLayout(self.horizontalLayout_6)
 
         self.keyTreeLayout = QHBoxLayout()
+        self.keyTreeLayout.setSpacing(10)
         self.keyTreeLayout.setObjectName(u"keyTreeLayout")
         self.treeCheckBox = QCheckBox(self.centralwidget)
         self.treeCheckBox.setObjectName(u"treeCheckBox")
@@ -204,10 +219,15 @@ class Ui_MainWindow(object):
         self.infoTablePage = QWidget()
         self.infoTablePage.setObjectName(u"infoTablePage")
         self.verticalLayout_3 = QVBoxLayout(self.infoTablePage)
+        self.verticalLayout_3.setSpacing(4)
         self.verticalLayout_3.setObjectName(u"verticalLayout_3")
-        self.horizontalLayout_5 = QHBoxLayout()
+        self.verticalLayout_3.setContentsMargins(0, 0, 0, 0)
+        self.infoRow = QWidget(self.infoTablePage)
+        self.infoRow.setObjectName(u"infoRow")
+        self.horizontalLayout_5 = QHBoxLayout(self.infoRow)
         self.horizontalLayout_5.setObjectName(u"horizontalLayout_5")
-        self.label = QLabel(self.infoTablePage)
+        self.horizontalLayout_5.setContentsMargins(0, 0, 0, 0)
+        self.label = QLabel(self.infoRow)
         self.label.setObjectName(u"label")
 
         self.horizontalLayout_5.addWidget(self.label)
@@ -216,13 +236,13 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_5.addItem(self.horizontalSpacer_3)
 
-        self.infoSearchLineEdit = QLineEdit(self.infoTablePage)
+        self.infoSearchLineEdit = QLineEdit(self.infoRow)
         self.infoSearchLineEdit.setObjectName(u"infoSearchLineEdit")
 
         self.horizontalLayout_5.addWidget(self.infoSearchLineEdit)
 
 
-        self.verticalLayout_3.addLayout(self.horizontalLayout_5)
+        self.verticalLayout_3.addWidget(self.infoRow)
 
         self.infoTable = QTableView(self.infoTablePage)
         self.infoTable.setObjectName(u"infoTable")
@@ -234,10 +254,15 @@ class Ui_MainWindow(object):
         self.contentStrEditPage.setObjectName(u"contentStrEditPage")
         self.contentStrEditPage.setAutoFillBackground(False)
         self.verticalLayout_2 = QVBoxLayout(self.contentStrEditPage)
+        self.verticalLayout_2.setSpacing(4)
         self.verticalLayout_2.setObjectName(u"verticalLayout_2")
-        self.horizontalLayout_4 = QHBoxLayout()
+        self.verticalLayout_2.setContentsMargins(0, 0, 0, 0)
+        self.contentStrRow = QWidget(self.contentStrEditPage)
+        self.contentStrRow.setObjectName(u"contentStrRow")
+        self.horizontalLayout_4 = QHBoxLayout(self.contentStrRow)
         self.horizontalLayout_4.setObjectName(u"horizontalLayout_4")
-        self.contentTypeList = QComboBox(self.contentStrEditPage)
+        self.horizontalLayout_4.setContentsMargins(0, 0, 0, 0)
+        self.contentTypeList = QComboBox(self.contentStrRow)
         self.contentTypeList.addItem(u"plain text")
         self.contentTypeList.addItem(u"Json")
         self.contentTypeList.addItem(u"Django")
@@ -245,7 +270,7 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_4.addWidget(self.contentTypeList)
 
-        self.sizeLabel = QLabel(self.contentStrEditPage)
+        self.sizeLabel = QLabel(self.contentStrRow)
         self.sizeLabel.setObjectName(u"sizeLabel")
 
         self.horizontalLayout_4.addWidget(self.sizeLabel)
@@ -255,7 +280,7 @@ class Ui_MainWindow(object):
         self.horizontalLayout_4.addItem(self.horizontalSpacer_2)
 
 
-        self.verticalLayout_2.addLayout(self.horizontalLayout_4)
+        self.verticalLayout_2.addWidget(self.contentStrRow)
 
         self.contentStrEdit = QTextEdit(self.contentStrEditPage)
         self.contentStrEdit.setObjectName(u"contentStrEdit")
@@ -278,35 +303,40 @@ class Ui_MainWindow(object):
         self.contentTablePage.setSizePolicy(sizePolicy1)
         self.contentTablePage.setAutoFillBackground(False)
         self.verticalLayout_6 = QVBoxLayout(self.contentTablePage)
+        self.verticalLayout_6.setSpacing(4)
         self.verticalLayout_6.setObjectName(u"verticalLayout_6")
-        self.horizontalLayout_3 = QHBoxLayout()
+        self.verticalLayout_6.setContentsMargins(0, 0, 0, 0)
+        self.contentTableRow = QWidget(self.contentTablePage)
+        self.contentTableRow.setObjectName(u"contentTableRow")
+        self.horizontalLayout_3 = QHBoxLayout(self.contentTableRow)
         self.horizontalLayout_3.setObjectName(u"horizontalLayout_3")
-        self.addMemberButton = QPushButton(self.contentTablePage)
+        self.horizontalLayout_3.setContentsMargins(0, 0, 0, 0)
+        self.addMemberButton = QPushButton(self.contentTableRow)
         self.addMemberButton.setObjectName(u"addMemberButton")
 
         self.horizontalLayout_3.addWidget(self.addMemberButton)
 
-        self.maxLabel = QLabel(self.contentTablePage)
+        self.maxLabel = QLabel(self.contentTableRow)
         self.maxLabel.setObjectName(u"maxLabel")
 
         self.horizontalLayout_3.addWidget(self.maxLabel)
 
-        self.maxLineEdit = QLineEdit(self.contentTablePage)
+        self.maxLineEdit = QLineEdit(self.contentTableRow)
         self.maxLineEdit.setObjectName(u"maxLineEdit")
 
         self.horizontalLayout_3.addWidget(self.maxLineEdit)
 
-        self.minLabel = QLabel(self.contentTablePage)
+        self.minLabel = QLabel(self.contentTableRow)
         self.minLabel.setObjectName(u"minLabel")
 
         self.horizontalLayout_3.addWidget(self.minLabel)
 
-        self.minLineEdit = QLineEdit(self.contentTablePage)
+        self.minLineEdit = QLineEdit(self.contentTableRow)
         self.minLineEdit.setObjectName(u"minLineEdit")
 
         self.horizontalLayout_3.addWidget(self.minLineEdit)
 
-        self.scanSearchLineEdit = QLineEdit(self.contentTablePage)
+        self.scanSearchLineEdit = QLineEdit(self.contentTableRow)
         self.scanSearchLineEdit.setObjectName(u"scanSearchLineEdit")
 
         self.horizontalLayout_3.addWidget(self.scanSearchLineEdit)
@@ -316,7 +346,7 @@ class Ui_MainWindow(object):
         self.horizontalLayout_3.addItem(self.horizontalSpacer)
 
 
-        self.verticalLayout_6.addLayout(self.horizontalLayout_3)
+        self.verticalLayout_6.addWidget(self.contentTableRow)
 
         self.contentTable = QTableView(self.contentTablePage)
         self.contentTable.setObjectName(u"contentTable")
@@ -382,13 +412,16 @@ class Ui_MainWindow(object):
 #endif // QT_CONFIG(tooltip)
         self.cloneButton.setText(QCoreApplication.translate("MainWindow", u"Clone", None))
         self.deleteButton.setText(QCoreApplication.translate("MainWindow", u"Delete", None))
-        self.searchInput.setPlaceholderText(QCoreApplication.translate("MainWindow", u"Enter to Search", None))
         self.TypeLabel.setText(QCoreApplication.translate("MainWindow", u"Type", None))
         self.typeShowInput.setPlaceholderText("")
         self.ttlLabel.setText(QCoreApplication.translate("MainWindow", u"TTL", None))
         self.ttlShowEditInput.setPlaceholderText("")
         self.saveContentButton.setText(QCoreApplication.translate("MainWindow", u"Save", None))
         self.refreshContentButton.setText(QCoreApplication.translate("MainWindow", u"Refresh", None))
+#if QT_CONFIG(tooltip)
+        self.searchInput.setToolTip(QCoreApplication.translate("MainWindow", u"Typing filters the loaded keys; Return searches the whole db", None))
+#endif // QT_CONFIG(tooltip)
+        self.searchInput.setPlaceholderText(QCoreApplication.translate("MainWindow", u"Filter keys, Return: whole db", None))
         self.loadMoreKeyButton.setText(QCoreApplication.translate("MainWindow", u"Load More", None))
         self.addKeyButton.setText(QCoreApplication.translate("MainWindow", u"Add Key", None))
         self.refreshKeysButton.setText(QCoreApplication.translate("MainWindow", u"Refresh Keys", None))

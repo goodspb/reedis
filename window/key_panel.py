@@ -1,4 +1,4 @@
-"""The keys of the selected db: search, paging, rename, delete, add. Rows and folders: key_tree.py."""
+"""The keys of the selected db: search, filter, paging, rename, delete, add. Rows and folders: key_tree.py."""
 
 from functools import partial
 
@@ -35,11 +35,12 @@ class KeyPanel(QObject):
         self._ui = ui
         self._ws = workspace
         self._cursor: KeyCursor = 0
-        self._searching = False  # the listed keys are search results
+        self._match = ""  # what the listed keys were searched for in Redis; "": every key
         self._renaming = None  # raw bytes of the key being renamed
         self._updating = False  # True while the panel itself writes to the model (not a user edit)
 
-        ui.searchInput.returnPressed.connect(self.refresh)
+        ui.searchInput.returnPressed.connect(self.search)
+        ui.searchInput.textChanged.connect(self._filter)
         ui.refreshKeysButton.clicked.connect(self.refresh)
         ui.loadMoreKeyButton.clicked.connect(self.load_more)
         ui.addKeyButton.clicked.connect(self.add_key)
@@ -63,19 +64,33 @@ class KeyPanel(QObject):
 
     # --- listing ---------------------------------------------------------------------------
 
-    def search(self, from_start: bool = True) -> None:
-        """(Re)load keys matching the search box; with ``from_start=False``, the next page."""
+    def search(self) -> None:
+        """List the keys of the whole db that match the search box."""
+        self._match = self._ui.searchInput.text()
+        self._tree.set_filter("")  # Redis does the matching
+        self.refresh()
+
+    def _filter(self, text: str) -> None:
+        """Show only the loaded keys that match ``text``, without asking Redis."""
+        if not text and self._match:  # only search results are loaded: back to every key
+            self.search()
+            return
+        self._tree.set_filter(text)
+
+    def refresh(self) -> None:
+        """Load the list again from the start."""
         if not self._ws.connection_id:
             return
-        if from_start:
-            self._tree.clear()
-            self._cursor = 0
-            self._ui.loadMoreKeyButton.setDisabled(False)
-        if self._cursor == SCAN_DONE:
+        self._tree.clear()
+        self._cursor = 0
+        self._ui.loadMoreKeyButton.setDisabled(False)
+        self.load_more()
+
+    def load_more(self) -> None:
+        """Load the next page of the list."""
+        if not self._ws.connection_id or self._cursor == SCAN_DONE:
             return
-        text = self._ui.searchInput.text()
-        self._searching = bool(text)
-        match = f"*{text}*" if text else "*"
+        match = f"*{self._match}*" if self._match else "*"
         feedback.set_status(self._window, "Loading keys…")
         self._ws.tasks.run(
             partial(get_keys, self._ws.current_redis(), self._cursor, match, DEFAULT_PAGE_SIZE),
@@ -84,19 +99,12 @@ class KeyPanel(QObject):
             channel=CHANNEL_KEYS,
         )
 
-    def refresh(self) -> None:
-        # Not search itself as a slot: clicked(bool) would land in from_start.
-        self.search()
-
-    def load_more(self) -> None:
-        self.search(from_start=False)
-
     def _on_keys_loaded(self, result: tuple[KeyCursor, list[bytes]]) -> None:
         feedback.set_status(self._window)
         cursor, keys = result
         self._cursor = SCAN_DONE if cursor == 0 else cursor
         self._ui.loadMoreKeyButton.setDisabled(cursor == 0)
-        self._tree.add_keys(keys, expand_all=self._searching)  # search results must not hide in folders
+        self._tree.add_keys(keys, expand_all=bool(self._match))  # search results must not hide in folders
 
     def clear(self) -> None:
         self._ws.tasks.cancel(CHANNEL_KEYS)
@@ -104,7 +112,7 @@ class KeyPanel(QObject):
         self._tree.forget_expanded()
 
     def _set_grouped(self, grouped: bool) -> None:
-        self._tree.set_grouped(grouped, expand_all=self._searching)
+        self._tree.set_grouped(grouped, expand_all=bool(self._match))
         self._ui.expandAllButton.setEnabled(grouped)
         self._ui.collapseAllButton.setEnabled(grouped)
 

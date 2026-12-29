@@ -40,6 +40,7 @@ mainly with `QT Pyside6` + `SQLAlchemy` + `redis-py`
 6. Read-only connections: tick "Readonly" on a connection to disable every write
 7. Key tree: keys grouped by `:` into folders; untick "Tree" for a flat list
 8. Delete several keys in one go: select them with Shift or Ctrl/Cmd, then right-click
+9. Key search: typing filters the loaded keys at once, Return searches the whole db
 
 ## Development
 

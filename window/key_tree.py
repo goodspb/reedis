@@ -1,6 +1,10 @@
-"""The key list's rows: keys grouped into folders by ":", or one flat list."""
+"""The key list's rows: keys grouped into folders by ":", or one flat list, optionally filtered."""
 
-from PySide6.QtCore import QModelIndex, QObject, Qt
+import fnmatch
+import re
+from collections.abc import Collection
+
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QObject, Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QTreeView
 
@@ -36,6 +40,7 @@ class KeyTree(QObject):
         self._expanded: frozenset[bytes] = frozenset()  # folders the user opened; survives reloads
         self._recording = True  # False while the tree itself expands folders
         self._grouped = True
+        self._filter: re.Pattern | None = None  # rows of other keys are hidden
         view.setModel(self._model)
         view.setItemDelegate(KeyDelegate(view))
         view.expanded.connect(self._on_expanded)
@@ -52,24 +57,39 @@ class KeyTree(QObject):
         if not self._grouped:
             for key in keys:
                 self._model.appendRow(self._key_item(key))
+            self._hide_others()
             return
         known = frozenset(self._folders)
         for key in keys:
             self._parent_of(key).appendRow(self._key_item(key))
         self._model.sort(0)
-        self._recording = False
-        try:
-            if expand_all:
-                self._view.expandAll()
-            else:
-                for path in self._expanded & (self._folders.keys() - known):
-                    self._view.expand(self._folders[path].index())
-        finally:
-            self._recording = True
+        self._hide_others()
+        if expand_all or self._filter:
+            self._expand_unrecorded(self._folders.keys())
+        else:
+            self._expand_unrecorded(self._expanded & (self._folders.keys() - known))
 
     def clear(self) -> None:
         self._folders = {}
         self._model.removeRows(0, self._model.rowCount())
+
+    def set_filter(self, text: str) -> None:
+        """Hide the keys without ``text`` (any case; ``*``, ``?`` and ``[…]`` as in Redis), "" shows all.
+
+        Folders of matching keys are opened; without a filter those the user had open are again.
+        """
+        if not text and self._filter is None:
+            return
+        self._filter = re.compile(fnmatch.translate(f"*{text}*"), re.IGNORECASE) if text else None
+        self._hide_others()
+        self._deselect_hidden()
+        if self._filter is None:
+            self._recording = False
+            try:
+                self._view.collapseAll()
+            finally:
+                self._recording = True
+        self._expand_unrecorded(self._folders.keys() if self._filter else self._expanded & self._folders.keys())
 
     def expand_all(self) -> None:
         self._view.expandAll()
@@ -103,6 +123,8 @@ class KeyTree(QObject):
         for path in sorted(self._folders, key=len, reverse=True):  # children before their parents
             if path in self._folders:
                 self._drop_if_empty(self._folders[path])
+        if self._filter:  # folders may have only hidden keys left
+            self._hide_others()
 
     def key_renamed(self, index: QModelIndex, new_key: bytes) -> None:
         """The key at ``index`` is now ``new_key``: move it to the folder it belongs in."""
@@ -115,10 +137,53 @@ class KeyTree(QObject):
         (folder or self._model.invisibleRootItem()).removeRow(old.row())
         item = self._key_item(new_key)
         self._parent_of(new_key).appendRow(item)
+        self._reveal(item)  # even if the new name does not match the filter: the user just typed it
         self._drop_if_empty(folder)
         self._model.sort(0)
         if was_current:
             self._view.setCurrentIndex(item.index())
+
+    # --- filter ----------------------------------------------------------------------------
+
+    def _hide_others(self, parent: QStandardItem | None = None) -> bool:
+        """Hide the keys below ``parent`` (None: all) the filter leaves out, and folders without any other.
+
+        Returns whether something below ``parent`` is shown.
+        """
+        parent = parent or self._model.invisibleRootItem()
+        any_shown = False
+        for row in range(parent.rowCount()):
+            item = parent.child(row)
+            if item.data(FOLDER_ROLE) is not None:
+                shown = self._hide_others(item)
+            else:
+                shown = self._filter is None or self._filter.match(to_display(item.data(RAW_ROLE))) is not None
+            if self._view.isRowHidden(row, parent.index()) == shown:
+                self._view.setRowHidden(row, parent.index(), not shown)
+            any_shown = any_shown or shown
+        return any_shown
+
+    def _is_hidden(self, index: QModelIndex) -> bool:
+        while index.isValid():
+            if self._view.isRowHidden(index.row(), index.parent()):
+                return True
+            index = index.parent()
+        return False
+
+    def _deselect_hidden(self) -> None:
+        """What is not seen must not be selected: a delete would hit it."""
+        selection = self._view.selectionModel()
+        for index in selection.selectedRows():
+            if self._is_hidden(index):
+                selection.select(index, QItemSelectionModel.SelectionFlag.Deselect)
+        if self._is_hidden(selection.currentIndex()):  # where Shift would start selecting
+            selection.setCurrentIndex(QModelIndex(), QItemSelectionModel.SelectionFlag.NoUpdate)
+
+    def _reveal(self, item: QStandardItem) -> None:
+        index = item.index()
+        while index.isValid():
+            self._view.setRowHidden(index.row(), index.parent(), False)
+            index = index.parent()
 
     # --- folders ---------------------------------------------------------------------------
 
@@ -158,6 +223,18 @@ class KeyTree(QObject):
             del self._folders[folder.data(FOLDER_ROLE)]
             (parent or self._model.invisibleRootItem()).removeRow(folder.row())
             folder = parent
+
+    def _expand_unrecorded(self, paths: Collection[bytes]) -> None:
+        """Open folders without remembering them as opened by the user."""
+        self._recording = False
+        try:
+            if len(paths) == len(self._folders):
+                self._view.expandAll()  # much faster than one by one
+            else:
+                for path in paths:
+                    self._view.expand(self._folders[path].index())
+        finally:
+            self._recording = True
 
     def _on_expanded(self, index: QModelIndex) -> None:
         if self._recording:

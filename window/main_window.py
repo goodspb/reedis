@@ -27,6 +27,7 @@ class MainWindow(QMainWindow):
         self.ui = Ui_MainWindow()
         self.ui.setupUi(self)
         self.setWindowIcon(app_icon())  # the .ui file's icon path only resolves from inside ui/
+        self._align_header_rows()
         # Redis calls run on the task runner, off the UI thread.
         self.workspace = Workspace(tasks if tasks is not None else TaskRunner(self))
 
@@ -42,7 +43,7 @@ class MainWindow(QMainWindow):
         self.connections.db_changed.connect(self._apply_read_only)
         self.connections.cleared.connect(self._apply_read_only)
         self.connections.db_changed.connect(self.content.clear)
-        self.connections.db_changed.connect(self.keys.refresh)
+        self.connections.db_changed.connect(self.keys.search)
         self.connections.cleared.connect(self.keys.clear)
         self.connections.cleared.connect(self.content.clear)
         self.keys.key_selected.connect(self.content.show_key)
@@ -52,6 +53,16 @@ class MainWindow(QMainWindow):
         if app is not None:
             # Cmd+Q / app.quit() can end the event loop without a closeEvent.
             app.aboutToQuit.connect(self._on_app_quit)
+
+    def _align_header_rows(self) -> None:
+        """Give the rows above the key list and above the content one height, so what is below lines up.
+
+        Measured, not set in the .ui file: how tall buttons and input fields are depends on the platform.
+        """
+        rows = (self.ui.keySearchRow, self.ui.infoRow, self.ui.contentStrRow, self.ui.contentTableRow)
+        height = max(row.sizeHint().height() for row in rows)
+        for row in rows:
+            row.setFixedHeight(height)
 
     def _apply_read_only(self) -> None:
         """Offer writes only if the shown connection allows them (its client refuses them anyway)."""
