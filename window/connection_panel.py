@@ -1,6 +1,7 @@
 """Saved connections, connect/disconnect, server INFO and the db list."""
 
 import json
+from collections.abc import Callable
 from functools import partial
 
 from PySide6.QtCore import QObject, Signal
@@ -8,8 +9,8 @@ from PySide6.QtGui import QStandardItemModel
 from PySide6.QtWidgets import QHeaderView, QMainWindow, QMessageBox
 
 from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
-from core.database_handler import delete_connection, get_connection, get_connections
-from core.redis_handler import ConnectedServer, connect_and_describe
+from core.database_handler import Connection, delete_connection, get_connection, get_connections
+from core.redis_handler import ConnectedServer, check_connection, connect_and_describe
 from dialog.add_or_edit_connection_dialog import AddOrEditConnectionDialog
 from ui.ui_main import Ui_MainWindow
 from window import feedback
@@ -154,12 +155,24 @@ class ConnectionPanel(QObject):
     # --- saved connections -----------------------------------------------------------------
 
     def add_connection(self) -> None:
-        AddOrEditConnectionDialog(connection_id=None, connection_index=0, parent=self._window).exec()
+        self._open_dialog(connection_id=None, index=0)
 
     def edit_connection(self) -> None:
         index = self._ui.connectionList.currentIndex()
-        connection_id = self._ui.connectionList.itemData(index)
-        AddOrEditConnectionDialog(connection_id=connection_id, connection_index=index, parent=self._window).exec()
+        self._open_dialog(connection_id=self._ui.connectionList.itemData(index), index=index)
+
+    def _open_dialog(self, connection_id: int | None, index: int) -> None:
+        AddOrEditConnectionDialog(
+            connection_id=connection_id, connection_index=index, parent=self._window, on_test=self._test_connection
+        ).exec()
+
+    def _test_connection(self, connection: Connection, report: Callable[[str], None]) -> None:
+        """Try ``connection`` in the background and report the outcome, good or bad, as text."""
+        self._ws.tasks.run(
+            partial(check_connection, connection),
+            on_success=report,
+            on_error=lambda error: report(feedback.describe_error(error)),
+        )
 
     def delete_connection(self) -> None:
         index = self._ui.connectionList.currentIndex()

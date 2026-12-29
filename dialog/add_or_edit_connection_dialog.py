@@ -1,16 +1,25 @@
 import logging
 import sys
+from collections.abc import Callable
+from functools import partial
+from typing import Any
 
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QCheckBox, QDialog, QFileDialog, QLineEdit, QMessageBox, QWidget
 
 from core.database_handler import Connection, add_or_edit_connections, get_connection
 from ui.ui_add_or_edit_connection import Ui_AddOrEditConnectionDialog
 
 logger = logging.getLogger(__name__)
 
+MAX_PORT = 65535
+TESTING_MESSAGE = "Testing…"
+
+# Tries a connection in the background, then passes the outcome as text to the callback.
+OnTest = Callable[[Connection, Callable[[str], None]], None]
+
 
 class AddOrEditConnectionDialog(QDialog):
-    def __init__(self, connection_id=None, connection_index=0, parent=None):
+    def __init__(self, connection_id=None, connection_index=0, parent=None, on_test: OnTest | None = None):
         super().__init__(parent)
         self.ui = Ui_AddOrEditConnectionDialog()
         self.ui.setupUi(self)
@@ -30,6 +39,14 @@ class AddOrEditConnectionDialog(QDialog):
         self.current_connection = get_connection(connection_id)
         self._init_data()
         self.connection_index = connection_index
+        self._on_test = on_test
+        self._test_id = 0  # changes whenever a running test's result stops being of interest
+        self.ui.testButton.setVisible(on_test is not None)
+        self.ui.testButton.clicked.connect(self.test_clicked)
+        for edit in self.findChildren(QLineEdit):
+            edit.textChanged.connect(self._reset_test)
+        for box in self.findChildren(QCheckBox):
+            box.toggled.connect(self._reset_test)
 
     def _init_data(self):
         if not self.current_connection:
@@ -90,53 +107,81 @@ class AddOrEditConnectionDialog(QDialog):
         self._show_or_hide_layout(self.ui.sentinelWidget, v != 2)
         self._show_line()
 
-    def _ssh_timeout(self) -> int | None:
-        """The SSH timeout in whole seconds, or None (after warning the user) if it is not one."""
-        text = self.ui.sshTimeoutEdit.text().strip()
-        if text.isdigit() and int(text) > 0:
+    def _whole_number(self, edit: QLineEdit, name: str, hint: str, maximum: int | None = None) -> int | None:
+        """The number typed in ``edit``, or None (after warning the user) if it is not one from 1 to ``maximum``."""
+        text = edit.text().strip()
+        if text.isdecimal() and int(text) > 0 and (maximum is None or int(text) <= maximum):
             return int(text)
-        QMessageBox.warning(self, "Error", "SSH timeout must be a whole number of seconds (1 or more).")
+        QMessageBox.warning(self, "Error", f"{name} must be {hint}.")
         return None
 
-    def save_connection_clicked(self):
-        ssh_timeout = self._ssh_timeout()
+    def _read_form(self) -> dict[str, Any] | None:
+        """The Connection fields as typed, or None (after warning the user) if something is invalid."""
+        ui = self.ui
+        port_hint = f"a whole number from 1 to {MAX_PORT}"
+        port = self._whole_number(ui.portEdit, "Port", port_hint, MAX_PORT)
+        if port is None:
+            return None
+        if ui.sshCheckBox.isChecked() and self._whole_number(ui.sshPortEdit, "SSH port", port_hint, MAX_PORT) is None:
+            return None
+        ssh_timeout = self._whole_number(ui.sshTimeoutEdit, "SSH timeout", "a whole number of seconds (1 or more)")
         if ssh_timeout is None:
+            return None
+        return {
+            "name": ui.connectionNameEdit.text() or f"{ui.hostEdit.text()}:{port}",
+            "host": ui.hostEdit.text(),
+            "port": port,
+            "username": ui.usernameEdit.text(),
+            "password": ui.passwordEdit.text(),
+            "ssh": ui.sshCheckBox.isChecked(),
+            "ssl": ui.sslCheckBox.isChecked(),
+            "sentinel": ui.sentinelCheckBox.isChecked(),
+            "cluster": ui.clusterCheckBox.isChecked(),
+            "readonly": ui.readonlyCheckBox.isChecked(),
+            "ssh_host": ui.sshHostEdit.text(),
+            "ssh_port": ui.sshPortEdit.text(),
+            "ssh_username": ui.sshUsernameEdit.text(),
+            "ssh_password": ui.sshPasswordEdit.text(),
+            "ssh_private_key": ui.sshPrivateKeyLineEdit.text(),
+            "ssh_passphrase": ui.sshPassphraseEdit.text(),
+            "ssh_timeout": ssh_timeout,
+            "ssl_public_key": ui.sslPublicKeylLineEdit.text(),
+            "ssl_private_key": ui.sslPrivateKeylineEdit.text(),
+            "ssl_authority": ui.sslAuthorityLineEdit.text(),
+            "sentinel_master_group_name": ui.sentinelMasterGroupNameEdit.text(),
+            "sentinel_redis_node_password": ui.sentinelRedisNodePasswordEdit.text(),
+        }
+
+    def test_clicked(self) -> None:
+        values = self._read_form()
+        if values is None:
             return
-        current_connection = self.current_connection
-        is_create = not current_connection
-        if not current_connection:
-            current_connection = Connection()
+        self._reset_test()
+        self.ui.testButton.setEnabled(False)
+        self.ui.testResultLabel.setText(TESTING_MESSAGE)
+        # A new object: changing the saved one would let a later commit store edits the user cancelled.
+        self._on_test(Connection(**values), partial(self._show_test_result, self._test_id))
 
-        current_connection.host = self.ui.hostEdit.text()
-        current_connection.port = self.ui.portEdit.text()
-        current_connection.username = self.ui.usernameEdit.text()
-        current_connection.password = self.ui.passwordEdit.text()
-        current_connection.ssh = self.ui.sshCheckBox.isChecked()
-        current_connection.ssl = self.ui.sslCheckBox.isChecked()
-        current_connection.sentinel = self.ui.sentinelCheckBox.isChecked()
-        current_connection.cluster = self.ui.clusterCheckBox.isChecked()
-        current_connection.readonly = self.ui.readonlyCheckBox.isChecked()
+    def _show_test_result(self, test_id: int, message: str) -> None:
+        if test_id != self._test_id:  # the form was edited since: this is about older values
+            return
+        self.ui.testButton.setEnabled(True)
+        self.ui.testResultLabel.setText(message)
 
-        current_connection.ssh_host = self.ui.sshHostEdit.text()
-        current_connection.ssh_port = self.ui.sshPortEdit.text()
-        current_connection.ssh_username = self.ui.sshUsernameEdit.text()
-        current_connection.ssh_password = self.ui.sshPasswordEdit.text()
-        current_connection.ssh_private_key = self.ui.sshPrivateKeyLineEdit.text()
-        current_connection.ssh_passphrase = self.ui.sshPassphraseEdit.text()
-        current_connection.ssh_timeout = ssh_timeout
+    def _reset_test(self) -> None:
+        """Forget the last test: its result says nothing about the values typed now."""
+        self._test_id += 1
+        self.ui.testButton.setEnabled(True)
+        self.ui.testResultLabel.clear()
 
-        current_connection.ssl_public_key = self.ui.sslPublicKeylLineEdit.text()
-        current_connection.ssl_private_key = self.ui.sslPrivateKeylineEdit.text()
-        current_connection.ssl_authority = self.ui.sslAuthorityLineEdit.text()
-
-        current_connection.sentinel_master_group_name = self.ui.sentinelMasterGroupNameEdit.text()
-        current_connection.sentinel_redis_node_password = self.ui.sentinelRedisNodePasswordEdit.text()
-
-        current_connection.name = (
-            self.ui.connectionNameEdit.text()
-            if self.ui.connectionNameEdit.text()
-            else (current_connection.host + ":" + str(current_connection.port))
-        )
+    def save_connection_clicked(self):
+        values = self._read_form()
+        if values is None:
+            return
+        is_create = not self.current_connection
+        current_connection = self.current_connection or Connection()
+        for name, value in values.items():
+            setattr(current_connection, name, value)
 
         res, error = add_or_edit_connections(current_connection, is_create)
         if res:

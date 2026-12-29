@@ -32,7 +32,7 @@ Django で Web サービスを開発していて、キャッシュサーバー�
 ![Reedis](./resource/screenshot/screenshot_reedis_03.png "Reedis コンテンツ管理")
 ![Reedis](./resource/screenshot/screenshot_reedis_04.png "Reedis 接続の編集")
 
-1. Redis 接続の管理（追加・削除・編集）
+1. Redis 接続の管理（追加・削除・編集・保存前のテスト）
 2. 対応データ型：string、list、hash、set、zset、stream
 3. キーの管理（追加・削除・名前変更）
 4. 内容の管理（追加・削除・編集・コピー）
@@ -92,10 +92,10 @@ Django が Redis に何を保存しているのかを理解する、小さなネ
 - [x] 読み取り専用の接続：書き込みをすべて無効にし、本番サーバーで安全に使う
 - [x] キーのツリー表示：`:` でキーをフォルダーにまとめる
 - [x] 複数のキーを選んで一度に削除
+- [x] 接続を保存する前にテスト
 
 ### 次：基本機能
 
-- [ ] 接続を保存する前にテスト
 - [ ] 保存した接続の複製と検索
 
 ### その後：Django のために

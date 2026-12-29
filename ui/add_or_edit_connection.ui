@@ -459,6 +459,41 @@
     </widget>
    </item>
    <item row="5" column="0">
+    <widget class="QWidget" name="testWidget" native="true">
+     <layout class="QHBoxLayout" name="horizontalLayout_17" stretch="0,1">
+      <item>
+       <widget class="QPushButton" name="testButton">
+        <property name="toolTip">
+         <string>Try these settings without saving them</string>
+        </property>
+        <property name="text">
+         <string>Test connection</string>
+        </property>
+        <property name="autoDefault">
+         <bool>false</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="testResultLabel">
+        <property name="text">
+         <string/>
+        </property>
+        <property name="textFormat">
+         <enum>Qt::PlainText</enum>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+        <property name="textInteractionFlags">
+         <set>Qt::TextSelectableByMouse</set>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item row="6" column="0">
     <widget class="QDialogButtonBox" name="buttonBox">
      <property name="orientation">
       <enum>Qt::Horizontal</enum>

@@ -17,8 +17,9 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QPalette, QPixmap, QRadialGradient, QTransform)
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QDialog,
     QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout,
-    QLabel, QLayout, QLineEdit, QSizePolicy,
-    QSpacerItem, QToolButton, QVBoxLayout, QWidget)
+    QLabel, QLayout, QLineEdit, QPushButton,
+    QSizePolicy, QSpacerItem, QToolButton, QVBoxLayout,
+    QWidget)
 
 class Ui_AddOrEditConnectionDialog(object):
     def setupUi(self, AddOrEditConnectionDialog):
@@ -394,13 +395,35 @@ class Ui_AddOrEditConnectionDialog(object):
 
         self.gridLayout.addWidget(self.sentinelWidget, 4, 0, 1, 1)
 
+        self.testWidget = QWidget(AddOrEditConnectionDialog)
+        self.testWidget.setObjectName(u"testWidget")
+        self.horizontalLayout_17 = QHBoxLayout(self.testWidget)
+        self.horizontalLayout_17.setObjectName(u"horizontalLayout_17")
+        self.testButton = QPushButton(self.testWidget)
+        self.testButton.setObjectName(u"testButton")
+        self.testButton.setAutoDefault(False)
+
+        self.horizontalLayout_17.addWidget(self.testButton)
+
+        self.testResultLabel = QLabel(self.testWidget)
+        self.testResultLabel.setObjectName(u"testResultLabel")
+        self.testResultLabel.setTextFormat(Qt.PlainText)
+        self.testResultLabel.setWordWrap(True)
+        self.testResultLabel.setTextInteractionFlags(Qt.TextSelectableByMouse)
+
+        self.horizontalLayout_17.addWidget(self.testResultLabel)
+
+        self.horizontalLayout_17.setStretch(1, 1)
+
+        self.gridLayout.addWidget(self.testWidget, 5, 0, 1, 1)
+
         self.buttonBox = QDialogButtonBox(AddOrEditConnectionDialog)
         self.buttonBox.setObjectName(u"buttonBox")
         self.buttonBox.setOrientation(Qt.Horizontal)
         self.buttonBox.setStandardButtons(QDialogButtonBox.Cancel|QDialogButtonBox.Ok)
         self.buttonBox.setCenterButtons(True)
 
-        self.gridLayout.addWidget(self.buttonBox, 5, 0, 1, 1)
+        self.gridLayout.addWidget(self.buttonBox, 6, 0, 1, 1)
 
 
         self.retranslateUi(AddOrEditConnectionDialog)
@@ -451,5 +474,10 @@ class Ui_AddOrEditConnectionDialog(object):
         self.label_18.setText(QCoreApplication.translate("AddOrEditConnectionDialog", u"*Master Group Name", None))
         self.sentinelMasterGroupNameEdit.setText(QCoreApplication.translate("AddOrEditConnectionDialog", u"mymaster", None))
         self.label_19.setText(QCoreApplication.translate("AddOrEditConnectionDialog", u"Redis Node Password", None))
+#if QT_CONFIG(tooltip)
+        self.testButton.setToolTip(QCoreApplication.translate("AddOrEditConnectionDialog", u"Try these settings without saving them", None))
+#endif // QT_CONFIG(tooltip)
+        self.testButton.setText(QCoreApplication.translate("AddOrEditConnectionDialog", u"Test connection", None))
+        self.testResultLabel.setText("")
     # retranslateUi
 

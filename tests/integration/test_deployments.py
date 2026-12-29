@@ -11,7 +11,7 @@ from core.key_writer import CrossSlotError, create_key, delete_keys, rename_key
 from core.read_only import ReadOnlyError
 from core.redis_data_handler.redis_data_handler import Page, StringValue
 from core.redis_data_handler.redis_data_handler_factory import get_handler
-from core.redis_handler import ConnectError, connect_and_describe, get_keys, open_redis_session
+from core.redis_handler import ConnectError, check_connection, connect_and_describe, get_keys, open_redis_session
 from tests.integration.conftest import connection
 
 KEY_COUNT = 250  # more than one SCAN page, spread over every cluster node
@@ -57,6 +57,14 @@ def test_connect_and_describe(deployment):
         assert server.db_count == (1 if kind == "cluster" else 16)
     finally:
         server.session.close()
+
+
+def test_check_connection(deployment):
+    """What the dialog's "Test connection" button runs."""
+    kind, conn = deployment
+    summary = check_connection(conn)
+    assert summary.startswith("Connected: Redis ")
+    assert summary.endswith("1 database" if kind == "cluster" else "16 databases")
 
 
 def test_listing_keys_pages_through_every_key(session, prefix):

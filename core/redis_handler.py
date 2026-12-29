@@ -227,6 +227,14 @@ def connect_and_describe(connection: Connection) -> ConnectedServer:
         raise
 
 
+def check_connection(connection: Connection) -> str:
+    """Connect the way the app would, then hang up. Returns a summary for the user; raises like connecting does."""
+    server = connect_and_describe(connection)
+    server.session.close()
+    databases = "1 database" if server.db_count == 1 else f"{server.db_count} databases"
+    return f"Connected: Redis {server.info.get('redis_version', '(unknown version)')}, {databases}"
+
+
 def apply_ttl(r, key: bytes, ttl: int) -> None:
     """Expire ``key`` after ``ttl`` seconds; -1 removes any expiry."""
     if ttl == -1:

@@ -38,13 +38,17 @@ def confirm(window: QMainWindow, message: str) -> bool:
     return QMessageBox.question(window, "Confirm", message, buttons.Yes | buttons.No, buttons.No) == buttons.Yes
 
 
+def describe_error(error: BaseException) -> str:
+    """What to tell the user about a failed task; errors we did not expect are logged as well."""
+    if isinstance(error, EXPECTED_ERRORS):
+        return str(error)
+    logger.error("redis operation failed", exc_info=error)
+    return f"Redis error: {error}"
+
+
 def show_task_error(window: QMainWindow, error: BaseException) -> None:
     set_status(window)
-    if isinstance(error, EXPECTED_ERRORS):
-        warn(window, str(error))
-        return
-    logger.error("redis operation failed", exc_info=error)
-    warn(window, f"Redis error: {error}")
+    warn(window, describe_error(error))
 
 
 def warn_name_taken(window: QMainWindow, name: bytes) -> None:
