@@ -9,6 +9,7 @@ import msgpack
 
 from core.codec import is_text, to_display
 from core.decompress import MAX_DECOMPRESSED_BYTES, DecompressedTooLargeError, decompress
+from core.django_session import unpack_session
 from core.safe_pickle import BlockedPickleError, safe_loads
 
 logger = logging.getLogger(__name__)
@@ -34,11 +35,11 @@ def render_string(raw: bytes, view: str) -> Rendered:
         return _plain(raw)
     try:
         data, compression = decompress(raw)
+        shown = _decode(data, view) or _plain(data)
     except DecompressedTooLargeError as error:
         limit = MAX_DECOMPRESSED_BYTES // (1024 * 1024)
         notice = f"# Not decompressed: the {error.compression} value is larger than {limit} MB."
         return Rendered(f"{notice}\n\n{to_display(raw)}", False, error.compression)
-    shown = _decode(data, view) or _plain(data)
     if not compression:
         return shown
     encoding = f"{shown.encoding} + {compression}" if shown.encoding else compression
@@ -57,13 +58,22 @@ def _decode(data: bytes, view: str) -> Rendered | None:
         if shown is not None:
             return shown
     if is_text(data):
-        return _from_json(data) if data.lstrip().startswith(JSON_STARTS) else None
+        return _from_json(data) if data.lstrip().startswith(JSON_STARTS) else _from_session(data)
     # django-redis stores integers as text: a binary one is some other value.
     return _from_msgpack(data, allow_int=False)
 
 
 def _plain(data: bytes) -> Rendered:
     return Rendered(to_display(data), is_text(data))
+
+
+def _from_session(data: bytes) -> Rendered | None:
+    payload = unpack_session(data)
+    if payload is None:
+        return None
+    shown = _from_pickle(payload) if payload.startswith(PICKLE_START) else _from_json(payload)
+    # Saving would store it without the signature, and Django would drop the session.
+    return shown and Rendered(shown.text, False, "Django session")
 
 
 def _from_json(data: bytes) -> Rendered | None:

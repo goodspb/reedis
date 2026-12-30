@@ -43,6 +43,7 @@ Django で Web サービスを開発していて、キャッシュサーバー�
 9. キーの検索：入力すると読み込み済みのキーをすぐに絞り込み、Return で db 全体を検索
 10. Django のキャッシュキー：`KEY_PREFIX:version:key` を開くと、コードで使っているキー名を表示（コピー可）
     その名前から値を探すことも可能（メニュー Keys > Find Django Key…、Ctrl/Cmd+G）
+11. Django のセッション：キャッシュ内のセッションに加え、一部の Redis セッションエンジンが保存する署名付き文字列もデコード
 
 ## 開発
 
@@ -100,10 +101,10 @@ Django が Redis に何を保存しているのかを理解する、小さなネ
 - [x] Django のキャッシュキー（`KEY_PREFIX:version:key`）を認識し、コードで使っているキー名を表示
 - [x] django-redis のシリアライザー（pickle、JSON、msgpack）と圧縮形式（zlib、lzma、lz4、zstd）を自動判別
 - [x] `cache.get()` に渡すキー名で値を検索
+- [x] Django のセッションデータをデコード
 
 ### 次：Django のために
 
-- [ ] Django のセッションデータをデコード
 - [ ] 確認のうえ、特定のプレフィックスやバージョンのキャッシュを削除
 
 ### いずれ

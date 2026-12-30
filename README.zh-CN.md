@@ -43,6 +43,7 @@
 9. 搜索 key：输入时即时过滤已加载的 key，按回车搜索整个 db
 10. Django cache key：打开 `KEY_PREFIX:version:key` 时显示代码里使用的 key 名，可直接复制
     也可以反过来用这个名字查找值（菜单 Keys > Find Django Key…，Ctrl/Cmd+G）
+11. Django session：除了缓存里的 session，也能解码某些 Redis session 引擎保存的签名字符串
 
 ## 开发
 
@@ -99,10 +100,10 @@ Reedis 不打算追上通用 Redis 客户端的全部功能，而是想做一个
 - [x] 识别 Django cache key（`KEY_PREFIX:version:key`），显示代码里使用的 key 名
 - [x] 自动识别 django-redis 的序列化格式（pickle、JSON、msgpack）和压缩格式（zlib、lzma、lz4、zstd）
 - [x] 用传给 `cache.get()` 的 key 名查找值
+- [x] 解码 Django session 数据
 
 ### 下一步：为 Django 而做
 
-- [ ] 解码 Django session 数据
 - [ ] 确认后清除某个前缀或版本的缓存
 
 ### 以后
