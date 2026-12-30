@@ -195,7 +195,7 @@ def test_string_raw(connected, fake_redis):
 def test_string_json_pretty_print(connected, fake_redis):
     fake_redis.set("j", '{"a":1}')
     connected.keys.search()
-    connected.ui.contentTypeList.setCurrentText("Json")
+    connected.ui.contentTypeList.setCurrentText("JSON")
     open_key(connected, "j")
     assert connected.ui.contentStrEdit.toPlainText() == '{\n    "a": 1\n}'
 

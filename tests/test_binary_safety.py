@@ -95,7 +95,7 @@ def test_django_view_shows_object_read_only(connected, fake_redis):
     payload = pickle.dumps({"a": 1})
     fake_redis.set("d", payload)
     connected.keys.search()
-    connected.ui.contentTypeList.setCurrentText("Django")
+    connected.ui.contentTypeList.setCurrentText("Pickle")
     open_key(connected, "d")
 
     assert connected.ui.contentStrEdit.toPlainText() == "{'a': 1}"
@@ -263,7 +263,7 @@ def test_list_delete_skips_when_list_changed_since_load(connected, fake_redis):
 def test_json_view_falls_back_to_raw_for_invalid_json(connected, fake_redis):
     fake_redis.set("s", "not json")
     connected.keys.search()
-    connected.ui.contentTypeList.setCurrentText("Json")
+    connected.ui.contentTypeList.setCurrentText("JSON")
     open_key(connected, "s")
     assert connected.ui.contentStrEdit.toPlainText() == "not json"
     assert not connected.ui.contentStrEdit.isReadOnly()
@@ -272,7 +272,7 @@ def test_json_view_falls_back_to_raw_for_invalid_json(connected, fake_redis):
 def test_django_view_falls_back_to_raw_for_non_pickle(connected, fake_redis):
     fake_redis.set("s", "plain")
     connected.keys.search()
-    connected.ui.contentTypeList.setCurrentText("Django")
+    connected.ui.contentTypeList.setCurrentText("Pickle")
     open_key(connected, "s")
     assert connected.ui.contentStrEdit.toPlainText() == "plain"
     assert not connected.ui.contentStrEdit.isReadOnly()
@@ -292,7 +292,7 @@ def test_django_view_blocks_unsafe_pickle(connected, fake_redis):
     payload = b"cos\nsystem\n(S'echo pwned'\ntR."
     fake_redis.set("evil", payload)
     connected.keys.search()
-    connected.ui.contentTypeList.setCurrentText("Django")
+    connected.ui.contentTypeList.setCurrentText("Pickle")
     open_key(connected, "evil")
 
     text = connected.ui.contentStrEdit.toPlainText()

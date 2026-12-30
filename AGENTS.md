@@ -22,7 +22,7 @@ Integration tests need `redis-server` and `redis-cli` on PATH; without them, or 
 | Path | What lives there |
 |------|------------------|
 | `Reedis.py` | Entry point: logging, QApplication, `MainWindow` |
-| `core/` | No Qt. Redis access (`redis_handler.py`), per-type readers/writers (`redis_data_handler/`, `key_writer.py`), value decoding (`codec.py`, `safe_pickle.py`), saved connections in SQLite (`database_handler.py`, `migrations.py`) |
+| `core/` | No Qt. Redis access (`redis_handler.py`), per-type readers/writers (`redis_data_handler/`, `key_writer.py`), value decoding (`codec.py`, `value_format.py`, `decompress.py`, `safe_pickle.py`, `django_key.py`), saved connections in SQLite (`database_handler.py`, `migrations.py`) |
 | `window/` | Qt UI. `main_window.py` wires three panels (`connection_panel`, `key_panel`, `content_panel`) that share state through `workspace.py` and talk via Qt signals |
 | `window/task_runner.py` | Runs every Redis call off the UI thread and delivers results back on it |
 | `window/feedback.py` | Status bar messages, warnings, task errors, `run_write` |

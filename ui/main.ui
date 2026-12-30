@@ -378,17 +378,27 @@
               <widget class="QComboBox" name="contentTypeList">
                <item>
                 <property name="text">
-                 <string notr="true" extracomment="text">plain text</string>
+                 <string notr="true" extracomment="auto">Auto</string>
                 </property>
                </item>
                <item>
                 <property name="text">
-                 <string notr="true" extracomment="json">Json</string>
+                 <string notr="true" extracomment="text">Plain text</string>
                 </property>
                </item>
                <item>
                 <property name="text">
-                 <string notr="true" extracomment="django">Django</string>
+                 <string notr="true" extracomment="json">JSON</string>
+                </property>
+               </item>
+               <item>
+                <property name="text">
+                 <string notr="true" extracomment="pickle">Pickle</string>
+                </property>
+               </item>
+               <item>
+                <property name="text">
+                 <string notr="true" extracomment="msgpack">MessagePack</string>
                 </property>
                </item>
               </widget>

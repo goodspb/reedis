@@ -31,6 +31,7 @@ class ContentPanel(QObject):
         self._ui = ui
         self._ws = workspace
         self.shown_key: dict | None = None  # {"key": raw bytes, "type": redis type} of the opened key
+        self._shown_text = ""  # the string editor's text as loaded or last saved
         self._cursor: int | None = 0  # next page of the shown collection; None once exhausted
         self._editing_row = None  # raw bytes of the row being edited, before the edit
         self._updating = False  # True while the panel itself writes to the model (not a user edit)
@@ -149,9 +150,10 @@ class ContentPanel(QObject):
 
     def _show_string(self, value: StringValue) -> None:
         self._ui.stackedContents.setCurrentIndex(STACK_STRING)
-        self._ui.sizeLabel.setText(f"Size: {value.size}")
+        self._ui.sizeLabel.setText(f"Size: {value.size}" + (f" ({value.encoding})" if value.encoding else ""))
         # setPlainText: setText would interpret values that look like HTML.
         self._ui.contentStrEdit.setPlainText(value.text)
+        self._shown_text = self._ui.contentStrEdit.toPlainText()  # not value.text: Qt changes line ends
         self._ui.contentStrEdit.setReadOnly(self._ws.read_only or not value.editable)
 
     def _show_page(self, page: Page, from_start: bool) -> None:
@@ -166,7 +168,7 @@ class ContentPanel(QObject):
     # --- editing (writes run in the background) ------------------------------------------
 
     def save(self) -> None:
-        """Write the TTL, and the string value when it is shown losslessly."""
+        """Write the TTL, and the string value if it was edited."""
         r = self._ws.current_redis()
         if not r or not self.shown_key:
             return
@@ -176,12 +178,22 @@ class ContentPanel(QObject):
             return
         ttl = int(ttl_text)
         key = self.shown_key["key"]
-        # Read-only views (non-UTF-8, rendered pickles…) would overwrite the real bytes.
-        if self.shown_key["type"] == "string" and not self._ui.contentStrEdit.isReadOnly():
-            work = partial(get_handler("string").save, r, key, self._ui.contentStrEdit.toPlainText(), ttl)
+        text = self._ui.contentStrEdit.toPlainText()
+        # Unedited text may be formatted JSON, and read-only text (non-UTF-8, pickles…) is not the value:
+        # writing either would replace the real bytes.
+        edited = text != self._shown_text and not self._ui.contentStrEdit.isReadOnly()
+        if self.shown_key["type"] == "string" and edited:
+            work = partial(get_handler("string").save, r, key, text, ttl)
+            on_success = partial(self._on_text_saved, self.shown_key, text)
         else:
             work = partial(apply_ttl, r, key, ttl)
-        feedback.run_write(self._window, self._ws.tasks, work, on_success=self._on_saved)
+            on_success = self._on_saved
+        feedback.run_write(self._window, self._ws.tasks, work, on_success=on_success)
+
+    def _on_text_saved(self, saved_key: dict, text: str, result) -> None:
+        if self.shown_key is saved_key:  # not reloaded, nor another key opened, meanwhile
+            self._shown_text = text
+        self._on_saved(result)
 
     def _on_saved(self, _result) -> None:
         self._window.statusBar().showMessage(SAVED_MESSAGE, SAVED_MESSAGE_MS)

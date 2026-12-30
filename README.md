@@ -36,7 +36,8 @@ mainly with `QT Pyside6` + `SQLAlchemy` + `redis-py`
 2. Data type support: string, list, hash, set, zset, stream
 3. Key management (Add, Delete, Rename)
 4. Content management (Add, Delete, Edit, Copy)
-5. String content format: raw string, Json, Django pickle
+5. String content decoded automatically: pickle, JSON and msgpack, also when compressed with zlib, gzip, lzma, lz4 or zstd;
+   or choose plain text, JSON, pickle or MessagePack yourself
 6. Read-only connections: tick "Readonly" on a connection to disable every write
 7. Key tree: keys grouped by `:` into folders; untick "Tree" for a flat list
 8. Delete several keys in one go: select them with Shift or Ctrl/Cmd, then right-click
@@ -97,11 +98,11 @@ native app that understands what Django stores in Redis.
 - [x] Test a connection before saving it
 - [x] Clone and search saved connections
 - [x] Recognise Django cache keys (`KEY_PREFIX:version:key`) and show the key name your code uses
+- [x] Detect django-redis serializers (pickle, JSON, msgpack) and compressors (zlib, lzma, lz4, zstd)
 
 ### Next: made for Django
 
 - [ ] Look a value up by the key name passed to `cache.get()`
-- [ ] Detect django-redis serializers (pickle, JSON, msgpack) and compressors (zlib, lzma, lz4, zstd)
 - [ ] Decode Django session data
 - [ ] Clear the cache of one prefix or version, after confirmation
 

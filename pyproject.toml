@@ -18,6 +18,8 @@ dependencies = [
     "redis==8.2.1",
     "SQLAlchemy==2.1.10",
     "sshtunnel==0.5.1",
+    "lz4==4.4.5",
+    "msgpack==1.2.4",
 ]
 
 [dependency-groups]

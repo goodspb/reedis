@@ -67,10 +67,12 @@ def test_string_load_views(fake_redis):
     fake_redis.set("d", pickle.dumps([1, 2]))
 
     assert handler.load(fake_redis, "s", "Raw") == StringValue('{"a":1}', editable=True, size=7)
-    assert handler.load(fake_redis, "s", "Json").text == '{\n    "a": 1\n}'
+    assert handler.load(fake_redis, "s", "JSON").text == '{\n    "a": 1\n}'
     assert handler.load(fake_redis, "b", "Raw") == StringValue("\\xff\\xfe", editable=False, size=2)
     pickled_size = len(pickle.dumps([1, 2]))
-    assert handler.load(fake_redis, "d", "Django") == StringValue("[1, 2]", editable=False, size=pickled_size)
+    assert handler.load(fake_redis, "d", "Pickle") == StringValue(
+        "[1, 2]", editable=False, size=pickled_size, encoding="pickle"
+    )
 
 
 def test_string_load_missing_key(fake_redis):

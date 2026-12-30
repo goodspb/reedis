@@ -53,6 +53,7 @@ class StringValue:
     text: str
     editable: bool  # False when saving ``text`` back would not reproduce the stored bytes
     size: int  # bytes
+    encoding: str = ""  # what was decoded to get ``text``, e.g. "pickle + zlib"
 
 
 class TableHandler(ABC):

@@ -36,7 +36,7 @@ Django で Web サービスを開発していて、キャッシュサーバー�
 2. 対応データ型：string、list、hash、set、zset、stream
 3. キーの管理（追加・削除・名前変更）
 4. 内容の管理（追加・削除・編集・コピー）
-5. 文字列の表示形式：そのままの文字列、JSON、Django pickle
+5. 文字列の内容を自動でデコード：pickle、JSON、msgpack と、zlib・gzip・lzma・lz4・zstd で圧縮された値。プレーンテキスト、JSON、pickle、MessagePack を手動で選ぶことも可能
 6. 読み取り専用の接続：接続設定で「Readonly」にチェックを入れると、書き込みをすべて無効化
 7. キーのツリー表示：`:` でキーをフォルダーにまとめる。「Tree」のチェックを外すと一覧表示
 8. 複数のキーを一度に削除：Shift または Ctrl/Cmd で選択して右クリック
@@ -97,11 +97,11 @@ Django が Redis に何を保存しているのかを理解する、小さなネ
 - [x] 接続を保存する前にテスト
 - [x] 保存した接続の複製と検索
 - [x] Django のキャッシュキー（`KEY_PREFIX:version:key`）を認識し、コードで使っているキー名を表示
+- [x] django-redis のシリアライザー（pickle、JSON、msgpack）と圧縮形式（zlib、lzma、lz4、zstd）を自動判別
 
 ### 次：Django のために
 
 - [ ] `cache.get()` に渡すキー名で値を検索
-- [ ] django-redis のシリアライザー（pickle、JSON、msgpack）と圧縮形式（zlib、lzma、lz4、zstd）を自動判別
 - [ ] Django のセッションデータをデコード
 - [ ] 確認のうえ、特定のプレフィックスやバージョンのキャッシュを削除
 
