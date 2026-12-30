@@ -31,6 +31,7 @@ class ContentPanel(QObject):
         self._ui = ui
         self._ws = workspace
         self.shown_key: dict | None = None  # {"key": raw bytes, "type": redis type} of the opened key
+        self._loading_key: bytes | None = None  # requested, its content has not arrived yet
         self._shown_text = ""  # the string editor's text as loaded or last saved
         self._cursor: int | None = 0  # next page of the shown collection; None once exhausted
         self._editing_row = None  # raw bytes of the row being edited, before the edit
@@ -89,11 +90,12 @@ class ContentPanel(QObject):
             match=f"*{match_text}*" if match_text else "*",
             value_range=(self._ui.minLineEdit.text(), self._ui.maxLineEdit.text()),
         )
+        self._loading_key = key
         feedback.set_status(self._window, "Loading…")
         self._ws.tasks.run(
             work,
             on_success=partial(self._on_loaded, from_start),
-            on_error=partial(feedback.show_task_error, self._window),
+            on_error=self._on_load_failed,
             channel=CHANNEL_CONTENT,
         )
 
@@ -108,6 +110,7 @@ class ContentPanel(QObject):
     def clear(self) -> None:
         """Close the open key: once another server or db is shown, saving it would write there."""
         self._ws.tasks.cancel(CHANNEL_CONTENT)
+        self._loading_key = None
         self.shown_key = None
         self._editing_row = None
         self._cursor = 0
@@ -121,7 +124,21 @@ class ContentPanel(QObject):
         if self.shown_key and self.shown_key["key"] in keys:  # saving it would bring it back
             self.clear()
 
+    def key_renamed(self, old_key: bytes, new_key: bytes) -> None:
+        """Follow the open key to its new name, keeping unsaved edits: Save would bring the old one back."""
+        if self.shown_key and self.shown_key["key"] == old_key:
+            self.shown_key = self.shown_key | {"key": new_key}
+            if self.shown_key["type"] == "string":
+                self._show_django_name(new_key)
+        if self._loading_key == old_key:  # it would arrive under the old name, or not be found
+            self.show_key(new_key)
+
+    def _on_load_failed(self, error: BaseException) -> None:
+        self._loading_key = None
+        feedback.show_task_error(self._window, error)
+
     def _on_loaded(self, from_start: bool, loaded: LoadedContent) -> None:
+        self._loading_key = None
         feedback.set_status(self._window)
         self.shown_key = {"key": loaded.key, "type": loaded.key_type}
         self._ui.typeShowInput.setText(loaded.key_type)

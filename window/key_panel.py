@@ -26,6 +26,8 @@ DELETED_MESSAGE_MS = 3000
 class KeyPanel(QObject):
     # The user opened a key (its raw bytes).
     key_selected = Signal(bytes)
+    # A key of the shown db was renamed (old and new raw bytes).
+    key_renamed = Signal(bytes, bytes)
     # Keys of the shown db were deleted (list of raw bytes).
     keys_deleted = Signal(list)
 
@@ -141,15 +143,17 @@ class KeyPanel(QObject):
             self._window,
             self._ws.tasks,
             partial(rename_key, r, old_key, new_key),
-            on_success=partial(self._on_renamed, row, old_key, new_key),
+            on_success=partial(self._on_renamed, r, row, old_key, new_key),
             on_error=partial(self._on_rename_failed, row, old_key),
         )
 
-    def _on_renamed(self, row: QPersistentModelIndex, old_key: bytes, new_key: bytes, renamed: bool) -> None:
+    def _on_renamed(self, r: Redis, row: QPersistentModelIndex, old_key: bytes, new_key: bytes, renamed: bool) -> None:
         if not renamed:
             feedback.warn_name_taken(self._window, new_key)
             self._restore_name(row, old_key)
             return
+        if r is self._ws.current_redis():  # else another db is shown now; its keys may have the same names
+            self.key_renamed.emit(old_key, new_key)
         if not row.isValid():  # the list was reloaded meanwhile
             return
         self._updating = True

@@ -1,7 +1,8 @@
 """The main window: builds the UI and wires its panels together.
 
 Each panel owns one area of the window; they share state through a Workspace and talk through Qt signals:
-connections --db_changed--> keys (reload), content (close the open key); keys --key_selected--> content;
+connections --db_changed--> keys (reload), content (close the open key);
+keys --key_selected, key_renamed, keys_deleted--> content;
 connections --cleared--> keys, content.
 """
 
@@ -47,6 +48,7 @@ class MainWindow(QMainWindow):
         self.connections.cleared.connect(self.keys.clear)
         self.connections.cleared.connect(self.content.clear)
         self.keys.key_selected.connect(self.content.show_key)
+        self.keys.key_renamed.connect(self.content.key_renamed)
         self.keys.keys_deleted.connect(self.content.keys_deleted)
         self.ui.actionContact.triggered.connect(self.show_contact)
 
