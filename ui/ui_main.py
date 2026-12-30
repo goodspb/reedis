@@ -275,10 +275,23 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_4.addWidget(self.sizeLabel)
 
-        self.horizontalSpacer_2 = QSpacerItem(348, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.djangoKeyLabel = QLabel(self.contentStrRow)
+        self.djangoKeyLabel.setObjectName(u"djangoKeyLabel")
+
+        self.horizontalLayout_4.addWidget(self.djangoKeyLabel)
+
+        self.djangoKeyEdit = QLineEdit(self.contentStrRow)
+        self.djangoKeyEdit.setObjectName(u"djangoKeyEdit")
+        self.djangoKeyEdit.setFrame(False)
+        self.djangoKeyEdit.setReadOnly(True)
+
+        self.horizontalLayout_4.addWidget(self.djangoKeyEdit)
+
+        self.horizontalSpacer_2 = QSpacerItem(0, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
         self.horizontalLayout_4.addItem(self.horizontalSpacer_2)
 
+        self.horizontalLayout_4.setStretch(3, 1)
 
         self.verticalLayout_2.addWidget(self.contentStrRow)
 
@@ -442,6 +455,7 @@ class Ui_MainWindow(object):
         self.infoSearchLineEdit.setPlaceholderText(QCoreApplication.translate("MainWindow", u"Search Key", None))
 
         self.sizeLabel.setText(QCoreApplication.translate("MainWindow", u"Size: 0", None))
+        self.djangoKeyLabel.setText(QCoreApplication.translate("MainWindow", u"Django key:", None))
         self.addMemberButton.setText(QCoreApplication.translate("MainWindow", u"Add member", None))
         self.maxLabel.setText(QCoreApplication.translate("MainWindow", u"Max", None))
         self.maxLineEdit.setText(QCoreApplication.translate("MainWindow", u"+", None))

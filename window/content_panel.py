@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QMainWindow, QMenu
 from common.raw_item import RAW_ROLE, cell_value
 from core.codec import to_display
 from core.content_loader import LoadedContent, load_content
+from core.django_key import parse_django_key
 from core.key_writer import NewMember, add_member
 from core.redis_data_handler.redis_data_handler import DEFAULT_PAGE_SIZE, NameTakenError, Page, StringValue
 from core.redis_data_handler.redis_data_handler_factory import get_handler
@@ -44,6 +45,7 @@ class ContentPanel(QObject):
         ui.maxLineEdit.returnPressed.connect(self.refresh)
         for widget in (ui.minLabel, ui.minLineEdit, ui.maxLabel, ui.maxLineEdit, ui.scanSearchLineEdit):
             widget.hide()
+        self._show_django_name(b"")
 
         ui.contentTable.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         ui.contentTable.customContextMenuRequested[QPoint].connect(self._menu)
@@ -128,9 +130,22 @@ class ContentPanel(QObject):
         for widget in (self._ui.minLabel, self._ui.minLineEdit, self._ui.maxLabel, self._ui.maxLineEdit):
             widget.setVisible(handler.supports_range)
         if isinstance(loaded.value, StringValue):
+            self._show_django_name(loaded.key)  # Django caches everything as strings
             self._show_string(loaded.value)
         else:
             self._show_page(loaded.value, from_start)
+
+    def _show_django_name(self, key: bytes) -> None:
+        """Show the name the code uses for ``key``, if it looks like a Django cache key."""
+        django_key = parse_django_key(key)
+        self._ui.djangoKeyLabel.setVisible(django_key is not None)
+        self._ui.djangoKeyEdit.setVisible(django_key is not None)
+        if django_key is None:
+            return
+        prefix = to_display(django_key.prefix) or "(none)"
+        self._ui.djangoKeyEdit.setText(to_display(django_key.name))
+        self._ui.djangoKeyEdit.setCursorPosition(0)  # long names: show the start
+        self._ui.djangoKeyEdit.setToolTip(f"KEY_PREFIX: {prefix}\nVersion: {django_key.version}")
 
     def _show_string(self, value: StringValue) -> None:
         self._ui.stackedContents.setCurrentIndex(STACK_STRING)

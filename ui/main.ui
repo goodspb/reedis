@@ -361,7 +361,7 @@
           </property>
           <item>
            <widget class="QWidget" name="contentStrRow" native="true">
-            <layout class="QHBoxLayout" name="horizontalLayout_4">
+            <layout class="QHBoxLayout" name="horizontalLayout_4" stretch="0,0,0,1,0">
              <property name="leftMargin">
               <number>0</number>
              </property>
@@ -401,13 +401,30 @@
               </widget>
              </item>
              <item>
+              <widget class="QLabel" name="djangoKeyLabel">
+               <property name="text">
+                <string>Django key:</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLineEdit" name="djangoKeyEdit">
+               <property name="frame">
+                <bool>false</bool>
+               </property>
+               <property name="readOnly">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
               <spacer name="horizontalSpacer_2">
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>
                </property>
                <property name="sizeHint" stdset="0">
                 <size>
-                 <width>348</width>
+                 <width>0</width>
                  <height>20</height>
                 </size>
                </property>
