@@ -9,7 +9,7 @@ from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QTreeView
 
 from common.raw_item import RAW_ROLE, raw_item
-from core.codec import to_display
+from core.codec import escape_binary, is_text, to_display
 from core.key_path import SEPARATOR, split_key
 
 FOLDER_ROLE = RAW_ROLE + 1  # raw bytes of a folder's path, e.g. b"user:1"; None on keys
@@ -24,7 +24,9 @@ class KeyDelegate(QStyledItemDelegate):
         super().initStyleOption(option, index)
         folder = index.parent().data(FOLDER_ROLE)
         if folder is not None and index.data(FOLDER_ROLE) is None:
-            option.text = option.text.removeprefix(to_display(folder + SEPARATOR))
+            # The folder as it reads within the key: a binary key shows control characters as escapes.
+            show = to_display if is_text(index.data(RAW_ROLE)) else escape_binary
+            option.text = option.text.removeprefix(show(folder + SEPARATOR))
 
 
 class KeyTree(QObject):

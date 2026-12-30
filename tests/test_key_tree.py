@@ -259,3 +259,14 @@ def test_renaming_in_the_flat_list_keeps_the_row(connected, fake_redis):
     _rename(connected, "a:1", "x:1")
     assert key_list(connected)[row] == "x:1"
     assert fake_redis.exists("x:1")
+
+
+def test_binary_key_is_shown_without_a_folder_of_control_characters(connected, fake_redis):
+    fake_redis.set(b"\x01:\xff", "v")
+    connected.keys.refresh()
+    (index,) = key_indexes(connected)
+    option = QStyleOptionViewItem()
+    connected.ui.keyList.itemDelegate().initStyleOption(option, index)
+
+    assert index.data() == "\\x01:\\xff"
+    assert option.text == "\\xff"
