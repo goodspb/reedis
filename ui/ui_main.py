@@ -35,6 +35,8 @@ class Ui_MainWindow(object):
         MainWindow.setWindowIcon(icon)
         self.actionAdd = QAction(MainWindow)
         self.actionAdd.setObjectName(u"actionAdd")
+        self.actionFindDjangoKey = QAction(MainWindow)
+        self.actionFindDjangoKey.setObjectName(u"actionFindDjangoKey")
         self.actionContact = QAction(MainWindow)
         self.actionContact.setObjectName(u"actionContact")
         self.centralwidget = QWidget(MainWindow)
@@ -395,6 +397,8 @@ class Ui_MainWindow(object):
         self.menubar.setDefaultUp(True)
         self.menuConnects = QMenu(self.menubar)
         self.menuConnects.setObjectName(u"menuConnects")
+        self.menuKeys = QMenu(self.menubar)
+        self.menuKeys.setObjectName(u"menuKeys")
         self.menuHelp = QMenu(self.menubar)
         self.menuHelp.setObjectName(u"menuHelp")
         MainWindow.setMenuBar(self.menubar)
@@ -403,8 +407,10 @@ class Ui_MainWindow(object):
         MainWindow.setStatusBar(self.statusbar)
 
         self.menubar.addAction(self.menuConnects.menuAction())
+        self.menubar.addAction(self.menuKeys.menuAction())
         self.menubar.addAction(self.menuHelp.menuAction())
         self.menuConnects.addAction(self.actionAdd)
+        self.menuKeys.addAction(self.actionFindDjangoKey)
         self.menuHelp.addAction(self.actionContact)
 
         self.retranslateUi(MainWindow)
@@ -418,6 +424,10 @@ class Ui_MainWindow(object):
     def retranslateUi(self, MainWindow):
         MainWindow.setWindowTitle(QCoreApplication.translate("MainWindow", u"Reedis", None))
         self.actionAdd.setText(QCoreApplication.translate("MainWindow", u"Add", None))
+        self.actionFindDjangoKey.setText(QCoreApplication.translate("MainWindow", u"Find Django Key\u2026", None))
+#if QT_CONFIG(shortcut)
+        self.actionFindDjangoKey.setShortcut(QCoreApplication.translate("MainWindow", u"Ctrl+G", None))
+#endif // QT_CONFIG(shortcut)
         self.actionContact.setText(QCoreApplication.translate("MainWindow", u"Contact", None))
         self.connectButton.setText(QCoreApplication.translate("MainWindow", u"Connect", None))
         self.addButton.setText(QCoreApplication.translate("MainWindow", u"Add", None))
@@ -467,6 +477,7 @@ class Ui_MainWindow(object):
         self.scanSearchLineEdit.setPlaceholderText(QCoreApplication.translate("MainWindow", u"Enter to Search", None))
         self.loadMoreContentButton.setText(QCoreApplication.translate("MainWindow", u"Load More", None))
         self.menuConnects.setTitle(QCoreApplication.translate("MainWindow", u"Connects", None))
+        self.menuKeys.setTitle(QCoreApplication.translate("MainWindow", u"Keys", None))
         self.menuHelp.setTitle(QCoreApplication.translate("MainWindow", u"Help", None))
     # retranslateUi
 

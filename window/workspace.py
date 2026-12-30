@@ -8,7 +8,7 @@ from window.task_runner import TaskRunner
 # Pages of ui.stackedContents.
 STACK_INFO, STACK_STRING, STACK_TABLE = 0, 1, 2
 # TaskRunner channels: a newer request on a channel makes older results stale.
-CHANNEL_CONNECT, CHANNEL_KEYS, CHANNEL_CONTENT = "connect", "keys", "content"
+CHANNEL_CONNECT, CHANNEL_KEYS, CHANNEL_FIND, CHANNEL_CONTENT = "connect", "keys", "find", "content"
 
 
 class Workspace:

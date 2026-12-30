@@ -145,6 +145,12 @@ class KeyTree(QObject):
         if was_current:
             self._view.setCurrentIndex(item.index())
 
+    def select(self, key: bytes) -> None:
+        """Make ``key`` the only selected one and scroll to it."""
+        item = _find(self._model.invisibleRootItem(), key)
+        if item is not None:
+            self._view.setCurrentIndex(item.index())
+
     # --- filter ----------------------------------------------------------------------------
 
     def _hide_others(self, parent: QStandardItem | None = None) -> bool:
@@ -245,6 +251,15 @@ class KeyTree(QObject):
     def _on_collapsed(self, index: QModelIndex) -> None:
         if self._recording:
             self._expanded -= {index.data(FOLDER_ROLE)}
+
+
+def _find(parent: QStandardItem, key: bytes) -> QStandardItem | None:
+    for row in range(parent.rowCount()):
+        item = parent.child(row)
+        found = item if item.data(RAW_ROLE) == key else _find(item, key)
+        if found is not None:
+            return found
+    return None
 
 
 def _keys_below(item: QStandardItem) -> list[bytes]:

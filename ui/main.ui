@@ -615,6 +615,12 @@
     </property>
     <addaction name="actionAdd"/>
    </widget>
+   <widget class="QMenu" name="menuKeys">
+    <property name="title">
+     <string>Keys</string>
+    </property>
+    <addaction name="actionFindDjangoKey"/>
+   </widget>
    <widget class="QMenu" name="menuHelp">
     <property name="title">
      <string>Help</string>
@@ -622,12 +628,21 @@
     <addaction name="actionContact"/>
    </widget>
    <addaction name="menuConnects"/>
+   <addaction name="menuKeys"/>
    <addaction name="menuHelp"/>
   </widget>
   <widget class="QStatusBar" name="statusbar"/>
   <action name="actionAdd">
    <property name="text">
     <string>Add</string>
+   </property>
+  </action>
+  <action name="actionFindDjangoKey">
+   <property name="text">
+    <string>Find Django Key…</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+G</string>
    </property>
   </action>
   <action name="actionContact">

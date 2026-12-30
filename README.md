@@ -43,6 +43,7 @@ mainly with `QT Pyside6` + `SQLAlchemy` + `redis-py`
 8. Delete several keys in one go: select them with Shift or Ctrl/Cmd, then right-click
 9. Key search: typing filters the loaded keys at once, Return searches the whole db
 10. Django cache keys: open `KEY_PREFIX:version:key` and see the key name your code uses, ready to copy
+    (Keys > Find Django Key…, Ctrl/Cmd+G, finds a value by that name)
 
 ## Development
 
@@ -99,10 +100,10 @@ native app that understands what Django stores in Redis.
 - [x] Clone and search saved connections
 - [x] Recognise Django cache keys (`KEY_PREFIX:version:key`) and show the key name your code uses
 - [x] Detect django-redis serializers (pickle, JSON, msgpack) and compressors (zlib, lzma, lz4, zstd)
+- [x] Look a value up by the key name passed to `cache.get()`
 
 ### Next: made for Django
 
-- [ ] Look a value up by the key name passed to `cache.get()`
 - [ ] Decode Django session data
 - [ ] Clear the cache of one prefix or version, after confirmation
 

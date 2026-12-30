@@ -8,6 +8,7 @@ from redis.crc import key_slot
 
 from core.codec import to_display
 from core.content_loader import load_content
+from core.django_key import find_django_keys
 from core.key_writer import CrossSlotError, create_key, delete_keys, rename_key
 from core.read_only import ReadOnlyError
 from core.redis_data_handler.redis_data_handler import Page, StringValue
@@ -48,6 +49,27 @@ def _all_keys(r, match: str) -> list[bytes]:
         keys += page
         if cursor == 0:
             return keys
+
+
+def test_finding_a_django_key(session):
+    """Real SCAN patterns: special characters in the name, and every cluster node."""
+    _, opened = session
+    r = opened.client
+    django_prefix = f"it{uuid.uuid4().hex}"
+    name = "user:[1]*?\\"
+    keys = [f"{django_prefix}:{version}:{name}".encode() for version in range(1, 21)]
+    others = [f"{django_prefix}:1:user:1xx".encode(), f"{django_prefix}:1:{name}x".encode()]
+    try:
+        for key in keys + others:
+            r.set(key, "v")
+        cursor, found = find_django_keys(r, name.encode())
+        while cursor != 0:
+            cursor, page = find_django_keys(r, name.encode(), cursor)
+            found += page
+        assert set(found) == set(keys)
+    finally:
+        for key in keys + others:
+            r.delete(key)
 
 
 def test_connect_and_describe(deployment):

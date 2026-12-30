@@ -2,21 +2,23 @@
 
 from functools import partial
 
-from PySide6.QtCore import QModelIndex, QObject, QPersistentModelIndex, QPoint, Qt, Signal
+from PySide6.QtCore import QModelIndex, QObject, QPersistentModelIndex, QPoint, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import QAbstractItemView, QMainWindow, QMenu
 from redis import Redis
 
 from common.raw_item import RAW_ROLE
 from core.codec import to_display
+from core.django_key import find_django_keys
 from core.key_writer import create_key, delete_keys, rename_key
 from core.redis_data_handler.redis_data_handler import DEFAULT_PAGE_SIZE, typed_bytes
 from core.redis_handler import KeyCursor, get_keys
 from dialog.add_key_dialog import AddKeyDialog
+from dialog.find_django_key_dialog import FindDjangoKeyDialog
 from ui.ui_main import Ui_MainWindow
 from window import feedback
 from window.key_tree import KeyTree
-from window.workspace import CHANNEL_KEYS, Workspace
+from window.workspace import CHANNEL_FIND, CHANNEL_KEYS, Workspace
 
 SCAN_DONE = -1  # key cursor once SCAN has returned every key
 MAX_NAMES_SHOWN = 10  # in the question before deleting several keys
@@ -46,6 +48,7 @@ class KeyPanel(QObject):
         ui.refreshKeysButton.clicked.connect(self.refresh)
         ui.loadMoreKeyButton.clicked.connect(self.load_more)
         ui.addKeyButton.clicked.connect(self.add_key)
+        ui.actionFindDjangoKey.triggered.connect(self.ask_django_key)
 
         ui.keyList.clicked.connect(self.key_clicked)
         ui.keyList.doubleClicked.connect(self.begin_rename)
@@ -83,6 +86,7 @@ class KeyPanel(QObject):
         """Load the list again from the start."""
         if not self._ws.connection_id:
             return
+        self._ws.tasks.cancel(CHANNEL_FIND)
         self._tree.clear()
         self._cursor = 0
         self._ui.loadMoreKeyButton.setDisabled(False)
@@ -110,6 +114,8 @@ class KeyPanel(QObject):
 
     def clear(self) -> None:
         self._ws.tasks.cancel(CHANNEL_KEYS)
+        self._ws.tasks.cancel(CHANNEL_FIND)
+        feedback.set_status(self._window)  # what was cancelled does not clear it
         self._tree.clear()
         self._tree.forget_expanded()
 
@@ -124,6 +130,54 @@ class KeyPanel(QObject):
             return
         if self._ws.connection_id and key is not None:
             self.key_selected.emit(key)
+
+    # --- finding a Django cache key ---------------------------------------------------------
+
+    def ask_django_key(self) -> None:
+        if self._ws.connection_id:
+            FindDjangoKeyDialog(on_submit=self.find_django_key, parent=self._window).exec()
+
+    def find_django_key(self, name: str) -> None:
+        """Look through the whole db for the key the code calls ``name``, and open it if there is only one."""
+        if self._ws.connection_id:
+            self._find_page(name, 0, [])
+
+    def _find_page(self, name: str, cursor: KeyCursor, found: list[bytes]) -> None:
+        """Page by page, so that listing keys or showing another db stops it, however large the db is."""
+        feedback.set_status(self._window, f"Looking for {name}…")
+        self._ws.tasks.run(
+            partial(find_django_keys, self._ws.current_redis(), name.encode(), cursor),
+            on_success=partial(self._on_page_searched, name, found),
+            on_error=partial(feedback.show_task_error, self._window),
+            channel=CHANNEL_FIND,
+        )
+
+    def _on_page_searched(self, name: str, found: list[bytes], result: tuple[KeyCursor, list[bytes]]) -> None:
+        cursor, keys = result
+        found = list(dict.fromkeys(found + keys))  # SCAN may return a key twice
+        if cursor != 0:
+            self._find_page(name, cursor, found)
+            return
+        feedback.set_status(self._window)
+        if not found:
+            feedback.warn(self._window, f"No Django cache key named '{name}' in db{self._ws.db}.")
+            return
+        self._show_found(name, found)
+        if len(found) == 1:
+            self._tree.select(found[0])
+            self.key_selected.emit(found[0])
+
+    def _show_found(self, name: str, keys: list[bytes]) -> None:
+        """List only ``keys``, like the results of a search for ``name``."""
+        self._ws.tasks.cancel(CHANNEL_KEYS)
+        with QSignalBlocker(self._ui.searchInput):  # it would filter
+            self._ui.searchInput.setText(name)
+        self._match = name  # emptying the search box lists every key again
+        self._cursor = SCAN_DONE
+        self._ui.loadMoreKeyButton.setDisabled(True)
+        self._tree.set_filter("")
+        self._tree.clear()
+        self._tree.add_keys(keys, expand_all=True)
 
     # --- editing (writes run in the background) ------------------------------------------
 

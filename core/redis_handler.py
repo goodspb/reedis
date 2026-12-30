@@ -266,7 +266,7 @@ def get_dbs(r) -> int:
 KeyCursor = int | tuple[tuple[str, int], ...]
 
 
-def get_keys(r, cursor: KeyCursor = 0, match_text="*", count=100) -> tuple[KeyCursor, list[bytes]]:
+def get_keys(r, cursor: KeyCursor = 0, match_text: str | bytes = "*", count=100) -> tuple[KeyCursor, list[bytes]]:
     """One SCAN page. Keys stay raw bytes: decoding them would make binary keys unaddressable."""
     match_text = "*" if not match_text else match_text
     if isinstance(r, RedisCluster):
