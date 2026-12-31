@@ -1,19 +1,23 @@
 """The keys of the selected db: search, filter, paging, rename, delete, add. Rows and folders: key_tree.py."""
 
+from collections.abc import Callable
 from functools import partial
+from itertools import chain
 
 from PySide6.QtCore import QModelIndex, QObject, QPersistentModelIndex, QPoint, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import QAbstractItemView, QMainWindow, QMenu
 from redis import Redis
 
+from common.constant import CONNECTED_LABEL
 from common.raw_item import RAW_ROLE
-from core.codec import to_display
-from core.django_key import find_django_keys
+from core.codec import is_text, to_display
+from core.django_key import find_cache_keys, find_django_keys, is_cache_session, parse_django_key
 from core.key_writer import create_key, delete_keys, rename_key
 from core.redis_data_handler.redis_data_handler import DEFAULT_PAGE_SIZE, typed_bytes
 from core.redis_handler import KeyCursor, get_keys
 from dialog.add_key_dialog import AddKeyDialog
+from dialog.clear_django_cache_dialog import ClearDjangoCacheDialog
 from dialog.find_django_key_dialog import FindDjangoKeyDialog
 from ui.ui_main import Ui_MainWindow
 from window import feedback
@@ -23,6 +27,9 @@ from window.workspace import CHANNEL_FIND, CHANNEL_KEYS, Workspace
 SCAN_DONE = -1  # key cursor once SCAN has returned every key
 MAX_NAMES_SHOWN = 10  # in the question before deleting several keys
 DELETED_MESSAGE_MS = 3000
+
+FindPage = Callable[[KeyCursor], tuple[KeyCursor, list[bytes]]]
+OnFound = Callable[[list[bytes]], None]
 
 
 class KeyPanel(QObject):
@@ -49,6 +56,7 @@ class KeyPanel(QObject):
         ui.loadMoreKeyButton.clicked.connect(self.load_more)
         ui.addKeyButton.clicked.connect(self.add_key)
         ui.actionFindDjangoKey.triggered.connect(self.ask_django_key)
+        ui.actionClearDjangoCache.triggered.connect(self.ask_django_cache)
 
         ui.keyList.clicked.connect(self.key_clicked)
         ui.keyList.doubleClicked.connect(self.begin_rename)
@@ -63,6 +71,7 @@ class KeyPanel(QObject):
 
     def set_read_only(self, read_only: bool) -> None:
         self._ui.addKeyButton.setDisabled(read_only)
+        self._ui.actionClearDjangoCache.setDisabled(read_only)
         self._ui.keyList.setEditTriggers(
             QAbstractItemView.EditTrigger.NoEditTriggers if read_only else self._edit_triggers
         )
@@ -139,26 +148,12 @@ class KeyPanel(QObject):
 
     def find_django_key(self, name: str) -> None:
         """Look through the whole db for the key the code calls ``name``, and open it if there is only one."""
-        if self._ws.connection_id:
-            self._find_page(name, 0, [])
+        r = self._ws.current_redis()
+        if r:
+            find = partial(find_django_keys, r, name.encode())
+            self._find_pages(f"Looking for {name}…", find, partial(self._on_django_key_searched, name))
 
-    def _find_page(self, name: str, cursor: KeyCursor, found: list[bytes]) -> None:
-        """Page by page, so that listing keys or showing another db stops it, however large the db is."""
-        feedback.set_status(self._window, f"Looking for {name}…")
-        self._ws.tasks.run(
-            partial(find_django_keys, self._ws.current_redis(), name.encode(), cursor),
-            on_success=partial(self._on_page_searched, name, found),
-            on_error=partial(feedback.show_task_error, self._window),
-            channel=CHANNEL_FIND,
-        )
-
-    def _on_page_searched(self, name: str, found: list[bytes], result: tuple[KeyCursor, list[bytes]]) -> None:
-        cursor, keys = result
-        found = list(dict.fromkeys(found + keys))  # SCAN may return a key twice
-        if cursor != 0:
-            self._find_page(name, cursor, found)
-            return
-        feedback.set_status(self._window)
+    def _on_django_key_searched(self, name: str, found: list[bytes]) -> None:
         if not found:
             feedback.warn(self._window, f"No Django cache key named '{name}' in db{self._ws.db}.")
             return
@@ -166,6 +161,37 @@ class KeyPanel(QObject):
         if len(found) == 1:
             self._tree.select(found[0])
             self.key_selected.emit(found[0])
+
+    def _find_pages(
+        self, status: str, find: FindPage, on_found: OnFound, cursor: KeyCursor = 0, pages: tuple[list[bytes], ...] = ()
+    ) -> None:
+        """Look through the whole db with ``find``, then call ``on_found`` with every key it returned.
+
+        Page by page, so that listing keys or showing another db stops it, however large the db is.
+        """
+        feedback.set_status(self._window, status)
+        self._ws.tasks.run(
+            partial(find, cursor),
+            on_success=partial(self._on_page_searched, status, find, on_found, pages),
+            on_error=partial(feedback.show_task_error, self._window),
+            channel=CHANNEL_FIND,
+        )
+
+    def _on_page_searched(
+        self,
+        status: str,
+        find: FindPage,
+        on_found: OnFound,
+        pages: tuple[list[bytes], ...],
+        result: tuple[KeyCursor, list[bytes]],
+    ) -> None:
+        cursor, keys = result
+        pages = (*pages, keys) if keys else pages
+        if cursor != 0:
+            self._find_pages(status, find, on_found, cursor, pages)
+            return
+        feedback.set_status(self._window)
+        on_found(list(dict.fromkeys(chain.from_iterable(pages))))  # SCAN may return a key twice
 
     def _show_found(self, name: str, keys: list[bytes]) -> None:
         """List only ``keys``, like the results of a search for ``name``."""
@@ -178,6 +204,38 @@ class KeyPanel(QObject):
         self._tree.set_filter("")
         self._tree.clear()
         self._tree.add_keys(keys, expand_all=True)
+
+    # --- clearing a Django cache ------------------------------------------------------------
+
+    def ask_django_cache(self) -> None:
+        """Ask which cache to clear, suggesting that of the selected key."""
+        if not self._ws.connection_id or self._ws.read_only:
+            return
+        keys = self.selected_keys()
+        shown = parse_django_key(keys[0]) if len(keys) == 1 else None
+        if shown and is_text(shown.prefix):
+            suggested = {"prefix": shown.prefix.decode(), "version": str(shown.version)}
+        else:
+            suggested = {}
+        ClearDjangoCacheDialog(on_submit=self.clear_django_cache, parent=self._window, **suggested).exec()
+
+    def clear_django_cache(self, prefix: str, version: int | None) -> None:
+        """Delete the cache keys of a KEY_PREFIX and version (None: every version), after asking."""
+        r = self._ws.current_redis()
+        if not r or self._ws.read_only:
+            return
+        find = partial(find_cache_keys, r, prefix.encode(), version)
+        self._find_pages("Looking for cache keys…", find, partial(self._confirm_clearing, r, prefix, version))
+
+    def _confirm_clearing(self, r: Redis, prefix: str, version: int | None, keys: list[bytes]) -> None:
+        cache = [f"KEY_PREFIX: {prefix or '(none)'}", f"Version: {'every version' if version is None else version}"]
+        if not keys:
+            feedback.warn(self._window, f"No Django cache keys in db{self._ws.db} with {', '.join(cache)}.")
+            return
+        connections = self._ui.connectionList
+        server = connections.itemText(connections.findData(self._ws.connection_id)).removesuffix(CONNECTED_LABEL)
+        if feedback.confirm(self._window, _clear_question(keys, [f"Connection: {server}, db{self._ws.db}", *cache])):
+            self._delete(r, keys)
 
     # --- editing (writes run in the background) ------------------------------------------
 
@@ -251,6 +309,9 @@ class KeyPanel(QObject):
             return
         if len(keys) > 1 and not feedback.confirm(self._window, _delete_question(keys)):
             return
+        self._delete(r, keys)
+
+    def _delete(self, r: Redis, keys: list[bytes]) -> None:
         feedback.run_write(
             self._window,
             self._ws.tasks,
@@ -285,7 +346,29 @@ class KeyPanel(QObject):
 
 
 def _delete_question(keys: list[bytes]) -> str:
+    return "\n".join([f"Delete {_count(keys)}? This can not be undone.", "", *_some_names(keys)])
+
+
+def _clear_question(keys: list[bytes], cache: list[str]) -> str:
+    sessions = sum(map(is_cache_session, keys))
+    warning = [f"{sessions} session{'' if sessions == 1 else 's'} among them: those users will be signed out.", ""]
+    return "\n".join(
+        [
+            f"Delete {_count(keys)}? This can not be undone.",
+            "",
+            *cache,
+            "",
+            *(warning if sessions else []),
+            *_some_names(keys),
+        ]
+    )
+
+
+def _count(keys: list[bytes]) -> str:
+    return f"{len(keys)} key{'' if len(keys) == 1 else 's'}"
+
+
+def _some_names(keys: list[bytes]) -> list[str]:
     names = [to_display(key) for key in keys[:MAX_NAMES_SHOWN]]
-    if len(keys) > MAX_NAMES_SHOWN:
-        names.append(f"…and {len(keys) - MAX_NAMES_SHOWN} more")
-    return "\n".join([f"Delete {len(keys)} keys? This can not be undone.", "", *names])
+    more = len(keys) - MAX_NAMES_SHOWN
+    return [*names, f"…and {more} more"] if more > 0 else names

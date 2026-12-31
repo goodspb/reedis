@@ -620,6 +620,7 @@
      <string>Keys</string>
     </property>
     <addaction name="actionFindDjangoKey"/>
+    <addaction name="actionClearDjangoCache"/>
    </widget>
    <widget class="QMenu" name="menuHelp">
     <property name="title">
@@ -643,6 +644,11 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+G</string>
+   </property>
+  </action>
+  <action name="actionClearDjangoCache">
+   <property name="text">
+    <string>Clear Django Cache…</string>
    </property>
   </action>
   <action name="actionContact">

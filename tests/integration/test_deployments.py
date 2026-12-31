@@ -8,7 +8,7 @@ from redis.crc import key_slot
 
 from core.codec import to_display
 from core.content_loader import load_content
-from core.django_key import find_django_keys
+from core.django_key import find_cache_keys, find_django_keys
 from core.key_writer import CrossSlotError, create_key, delete_keys, rename_key
 from core.read_only import ReadOnlyError
 from core.redis_data_handler.redis_data_handler import Page, StringValue
@@ -69,6 +69,28 @@ def test_finding_a_django_key(session):
         assert set(found) == set(keys)
     finally:
         for key in keys + others:
+            r.delete(key)
+
+
+def test_clearing_a_django_cache(session):
+    """Real SCAN patterns and deletes, on every cluster node."""
+    _, opened = session
+    r = opened.client
+    prefix = f"it[{uuid.uuid4().hex}]*"
+    wanted = [f"{prefix}:2:k{i}".encode() for i in range(20)]
+    others = [f"{prefix}:1:k".encode(), f"x{prefix}:2:k".encode(), f"{prefix}x:2:k".encode()]
+    try:
+        for key in wanted + others:
+            r.set(key, "v")
+        cursor, found = find_cache_keys(r, prefix.encode(), 2)
+        while cursor != 0:
+            cursor, page = find_cache_keys(r, prefix.encode(), 2, cursor)
+            found += page
+        assert set(found) == set(wanted)
+        assert delete_keys(r, list(set(found))) == len(wanted)
+        assert all(r.exists(key) for key in others)
+    finally:
+        for key in wanted + others:
             r.delete(key)
 
 
