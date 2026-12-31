@@ -3,6 +3,7 @@
 Each panel owns one area of the window; they share state through a Workspace and talk through Qt signals:
 connections --db_changed--> keys (reload), content (close the open key);
 keys --key_selected, key_renamed, keys_deleted--> content;
+keys --counts_outdated--> connections (keys per db);
 connections --cleared--> keys, content.
 """
 
@@ -50,6 +51,7 @@ class MainWindow(QMainWindow):
         self.keys.key_selected.connect(self.content.show_key)
         self.keys.key_renamed.connect(self.content.key_renamed)
         self.keys.keys_deleted.connect(self.content.keys_deleted)
+        self.keys.counts_outdated.connect(self.connections.refresh_key_counts)
         self.ui.actionContact.triggered.connect(self.show_contact)
 
         if app is not None:

@@ -261,6 +261,18 @@ def get_dbs(r) -> int:
     return max([DEFAULT_DB_COUNT, *(n + 1 for n in used)])
 
 
+def get_key_counts(r) -> dict[int, int]:
+    """Number of keys per logical database; empty ones are left out."""
+    if isinstance(r, RedisCluster):  # each primary counts only its own keys
+        nodes = r.info("keyspace", target_nodes=RedisCluster.PRIMARIES).values()
+        return {0: sum(node.get("db0", {}).get("keys", 0) for node in nodes)}
+    return {
+        int(name[2:]): stats["keys"]
+        for name, stats in r.info("keyspace").items()
+        if name.startswith("db") and name[2:].isdigit()
+    }
+
+
 # Where a key listing continues: SCAN's integer cursor, or for a cluster the (node, cursor) pairs of
 # nodes not finished yet. 0 means start (as input) / every key listed (as output).
 KeyCursor = int | tuple[tuple[str, int], ...]

@@ -39,6 +39,8 @@ class KeyPanel(QObject):
     key_renamed = Signal(bytes, bytes)
     # Keys of the shown db were deleted (list of raw bytes).
     keys_deleted = Signal(list)
+    # The number of keys may have changed: the list is loaded again, or keys were deleted.
+    counts_outdated = Signal()
 
     def __init__(self, window: QMainWindow, ui: Ui_MainWindow, workspace: Workspace):
         super().__init__(window)
@@ -100,6 +102,7 @@ class KeyPanel(QObject):
         self._cursor = 0
         self._ui.loadMoreKeyButton.setDisabled(False)
         self.load_more()
+        self.counts_outdated.emit()
 
     def load_more(self) -> None:
         """Load the next page of the list."""
@@ -326,6 +329,7 @@ class KeyPanel(QObject):
             return
         self._tree.remove_keys(keys)
         self.keys_deleted.emit(keys)
+        self.counts_outdated.emit()
 
     def _on_delete_failed(self, r: Redis, keys: list[bytes], error: BaseException) -> None:
         feedback.show_task_error(self._window, error)

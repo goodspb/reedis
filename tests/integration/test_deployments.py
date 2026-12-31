@@ -13,7 +13,14 @@ from core.key_writer import CrossSlotError, create_key, delete_keys, rename_key
 from core.read_only import ReadOnlyError
 from core.redis_data_handler.redis_data_handler import Page, StringValue
 from core.redis_data_handler.redis_data_handler_factory import get_handler
-from core.redis_handler import ConnectError, check_connection, connect_and_describe, get_keys, open_redis_session
+from core.redis_handler import (
+    ConnectError,
+    check_connection,
+    connect_and_describe,
+    get_key_counts,
+    get_keys,
+    open_redis_session,
+)
 from tests.integration.conftest import connection
 
 KEY_COUNT = 250  # more than one SCAN page, spread over every cluster node
@@ -91,6 +98,20 @@ def test_clearing_a_django_cache(session):
         assert all(r.exists(key) for key in others)
     finally:
         for key in wanted + others:
+            r.delete(key)
+
+
+def test_key_counts_include_every_node(session):
+    _, opened = session
+    r = opened.client
+    keys = [f"it:{uuid.uuid4().hex}" for _ in range(20)]  # spread over a cluster's nodes
+    before = get_key_counts(r).get(0, 0)
+    try:
+        for key in keys:
+            r.set(key, "v")
+        assert get_key_counts(r)[0] == before + len(keys)
+    finally:
+        for key in keys:
             r.delete(key)
 
 

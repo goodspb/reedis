@@ -1,6 +1,7 @@
 """Saved connections, connect/disconnect, server INFO and the db list."""
 
 import json
+import logging
 from collections.abc import Callable
 from functools import partial
 
@@ -10,11 +11,13 @@ from PySide6.QtWidgets import QHeaderView, QMainWindow, QMessageBox
 
 from common.constant import CONNECT_BTN, CONNECTED_LABEL, DISCONNECT_BTN
 from core.database_handler import Connection, delete_connection, get_connection, get_connections
-from core.redis_handler import ConnectedServer, check_connection, connect_and_describe
+from core.redis_handler import ConnectedServer, check_connection, connect_and_describe, get_key_counts
 from dialog.add_or_edit_connection_dialog import AddOrEditConnectionDialog
 from ui.ui_main import Ui_MainWindow
 from window import feedback
-from window.workspace import CHANNEL_CONNECT, STACK_INFO, Workspace
+from window.workspace import CHANNEL_CONNECT, CHANNEL_COUNTS, STACK_INFO, Workspace
+
+logger = logging.getLogger(__name__)
 
 CONNECT_FAILED = "Can not connect to redis."
 
@@ -110,12 +113,12 @@ class ConnectionPanel(QObject):
 
         self._ui.dbList.clear()
         for db in range(server.db_count):
-            name = f"db{db}"
-            self._ui.dbList.addItem(f"{name} ({server.info.get(name, {}).get('keys', 0)})", db)
+            self._ui.dbList.addItem(_db_label(db, server.info.get(f"db{db}", {}).get("keys", 0)), db)
         self._ws.db = 0
         self.db_changed.emit()
 
     def _clear(self) -> None:
+        self._ws.tasks.cancel(CHANNEL_COUNTS)
         self._ui.deleteButton.setDisabled(False)
         self._ui.editButton.setDisabled(False)
         self._ui.connectButton.setText(CONNECT_BTN)
@@ -132,6 +135,23 @@ class ConnectionPanel(QObject):
             return
         self._ws.db = index
         self.db_changed.emit()
+
+    def refresh_key_counts(self) -> None:
+        """Read again, in the background, how many keys each db has."""
+        r = self._ws.current_redis()
+        if r:
+            self._ws.tasks.run(
+                partial(get_key_counts, r),
+                on_success=self._show_key_counts,
+                # Only a hint: what the user asked for reports its own errors.
+                on_error=lambda error: logger.warning("could not count the keys: %s", error),
+                channel=CHANNEL_COUNTS,
+            )
+
+    def _show_key_counts(self, counts: dict[int, int]) -> None:
+        for index in range(self._ui.dbList.count()):
+            db = self._ui.dbList.itemData(index)
+            self._ui.dbList.setItemText(index, _db_label(db, counts.get(db, 0)))
 
     # --- server INFO -----------------------------------------------------------------------
 
@@ -201,3 +221,7 @@ def _close_discarded_server(server: ConnectedServer | None) -> None:
     """A connect result nobody will use (window closed, superseded) still owns an open session."""
     if server is not None:
         server.session.close()
+
+
+def _db_label(db: int, keys: int) -> str:
+    return f"db{db} ({keys})"
