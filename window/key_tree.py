@@ -44,7 +44,10 @@ class KeyTree(QObject):
         self._grouped = True
         self._filter: re.Pattern | None = None  # rows of other keys are hidden
         view.setModel(self._model)
-        view.setItemDelegate(KeyDelegate(view))
+        delegate = KeyDelegate(view)
+        # When renaming ends by clicking elsewhere, Qt repaints only what the editor covered.
+        delegate.closeEditor.connect(lambda *_: view.viewport().update())
+        view.setItemDelegate(delegate)
         view.expanded.connect(self._on_expanded)
         view.collapsed.connect(self._on_collapsed)
 
